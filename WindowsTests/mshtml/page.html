@@ -15,12 +15,18 @@ var apply;
 try { apply = (function() { return arguments.length; }).apply(null, undefined); } catch (e) { apply = "threw"; }
 var inlineRan = true;
 window.onload = function() {
-    var reduced, status, state;
+    var reduced, status, state, defined;
     try { reduced = [1, 2, 3].reduceRight(function(a, b) { return a + "" + b; }); } catch (e) { reduced = "threw"; }
     try { var x = new XMLHttpRequest(); x.open("GET", "deferred.js"); status = x.status; } catch (e) { status = "threw"; }
+    try {
+        defined = [];
+        Object.defineProperty(defined, 0, { value: "a", writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(defined, 2, { value: "c", writable: true, enumerable: true, configurable: true });
+        defined = defined.length + ":" + defined.join();
+    } catch (e) { defined = "threw"; }
     try { history.replaceState({ n: 1 }, "", "?x=1"); state = history.state.n + ":" + location.search; } catch (e) { state = "threw"; }
     document.title = "mode=" + document.documentMode + " children=" + children + " apply=" + apply + " defer=" + window.deferOk +
-        " reduceRight=" + reduced + " status=" + status + " state=" + state + " end";
+        " reduceRight=" + reduced + " status=" + status + " defined=" + defined + " state=" + state + " end";
 };
 </script>
 </body>

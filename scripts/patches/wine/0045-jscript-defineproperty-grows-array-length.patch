@@ -1,0 +1,22 @@
+Harbor: jscript: Object.defineProperty() on an array index grows the array's length (#100).
+
+Defining a new property on an array with Object.defineProperty() left its length alone: after
+Object.defineProperty(a, 0, {...}) on an empty array, a[0] was there and a.length was 0. An array's length
+follows every index it holds, however the element got there (ES5 15.4.5.1). core-js builds the result of its
+filter() this way and never sets length itself, so on Office's add-in Store page every list came back empty:
+the page loaded the add-ins fifteen at a time, dropped each batch while filtering out the installed ones, and
+asked for the next, without end. A plain put already tells the object (on_put); a definition does now too.
+
+Test: WindowsTests/mshtml.
+
+--- a/dlls/jscript/dispex.c
++++ b/dlls/jscript/dispex.c
+@@ -3328,6 +3328,8 @@
+             }
+             TRACE("%s = %s\n", debugstr_w(name), debugstr_jsval(prop->u.val));
+         }
++        if(obj->builtin_info->on_put)
++            obj->builtin_info->on_put(obj, name);
+         return S_OK;
+     }
+ 

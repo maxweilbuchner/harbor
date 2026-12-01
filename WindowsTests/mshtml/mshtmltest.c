@@ -55,6 +55,7 @@ int wmain(int argc, WCHAR **argv)
     check(wcsstr(title, L" defer=true ") != NULL, "a deferred script runs after the page is parsed");
     check(wcsstr(title, L" reduceRight=321 ") != NULL, "Array.prototype.reduceRight walks from the last element");
     check(wcsstr(title, L" status=0 ") != NULL, "the status of a request without a response reads as 0");
+    check(wcsstr(title, L" defined=3:a,,c ") != NULL, "defining an array element with Object.defineProperty grows the length");
     check(wcsstr(title, L" state=1:?x=1 ") != NULL, "history.replaceState keeps the state and changes the address");
     return failed;
 }
