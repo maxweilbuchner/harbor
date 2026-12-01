@@ -1,0 +1,25 @@
+Harbor: jscript: a global regular expression's lastIndex is 0 again after replace() and match() (#100).
+
+After "…".replace(/x/g, …) or "…".match(/x/g) the expression's lastIndex stayed at the end of the last match.
+That is what the old JScript did; from ES5 on (15.5.4.10, 15.5.4.11) both run the expression until it fails,
+and a failed match of a global expression puts lastIndex back to 0. Code that reuses one global expression
+for replace() and test() relies on it: Fluent UI's style library does, and on Office's add-in Store page its
+test() then started in the middle of the next selector, missed ":global(body,html)", and wrote broken rules.
+The page lost "height: 100%; overflow: hidden" and "box-sizing: border-box", so the list could not scroll in
+its box and kept loading further pages. Only in ES5 mode and later; older modes keep the old behaviour.
+
+Test: WindowsTests/mshtml.
+
+--- a/dlls/jscript/jsregexp.c
++++ b/dlls/jscript/jsregexp.c
+@@ -62,7 +62,9 @@
+     if(FAILED(hres))
+         return hres;
+     if(hres == S_FALSE) {
+-        if(rem_flags & REM_RESET_INDEX)
++        /* HARBOR HACK: from ES5 on, a global expression that finds no further match starts over, also in replace() and match() */
++        if((rem_flags & REM_RESET_INDEX) ||
++           (ctx->version >= SCRIPTLANGUAGEVERSION_ES5 && (regexp->jsregexp->flags & REG_GLOB)))
+             set_last_index(regexp, 0);
+         return S_FALSE;
+     }
