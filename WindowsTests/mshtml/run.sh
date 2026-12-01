@@ -21,6 +21,6 @@ printf '%s\n' "$out"
 status=0
 printf '%s\n' "$out" | grep -q '^FAIL' && status=1
 passed=$(printf '%s\n' "$out" | grep -c '^PASS')
-[ "$passed" -eq 10 ] || { echo "FAIL: $passed of 10 checks passed"; status=1; }
+[ "$passed" -eq 11 ] || { echo "FAIL: $passed of 11 checks passed"; status=1; }
 [ $rc -eq 0 ] || { echo "FAIL: mshtmltest.exe ended with status $rc"; status=1; }
 exit $status
