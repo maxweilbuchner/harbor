@@ -1,0 +1,64 @@
+Harbor: jscript: "\v" in a string is a vertical tab from ES5 on (#100).
+
+The string-literal parser had no case for \v, so "\v" was the letter v. That is what the old JScript did (and
+what the well-known !+"\v1" check for Internet Explorer 8 and older relies on); from ES5 on (7.8.4) it is
+U+000B. Minifiers write the vertical tab as "\v", so on Office's add-in Store page the whitespace list of
+core-js's String.prototype.trim contained the letter v, and trim() took every v off both ends of a string:
+i18next looked up the placeholder {{validRating}} as "alidRating" and left it in the text, and a search for
+"vba" would have been one for "ba". Only in ES5 mode and later; older modes and the old JSON parser keep v.
+
+Test: WindowsTests/mshtml.
+
+--- a/dlls/jscript/json.c
++++ b/dlls/jscript/json.c
+@@ -151,7 +151,7 @@
+     if(len)
+         memcpy(buf, ptr, len*sizeof(WCHAR));
+ 
+-    if(!(ctx->ctx->html_mode ? unescape_json_string(buf, &len) : unescape(buf, &len))) {
++    if(!(ctx->ctx->html_mode ? unescape_json_string(buf, &len) : unescape(buf, &len, FALSE))) {
+         WARN("unescape failed\n");
+         free(buf);
+         return JS_E_INVALID_CHAR;
+--- a/dlls/jscript/lex.c
++++ b/dlls/jscript/lex.c
+@@ -224,7 +224,8 @@
+     return ctx->ptr != ctx->end;
+ }
+ 
+-BOOL unescape(WCHAR *str, size_t *len)
++/* HARBOR HACK: es5 says whether "\v" is a vertical tab (from ES5 on) or the letter v (as in the old JScript) */
++BOOL unescape(WCHAR *str, size_t *len, BOOL es5)
+ {
+     WCHAR *pd, *p, c, *end = str + *len;
+     int i;
+@@ -259,6 +260,9 @@
+             break;
+         case 'r':
+             c = '\r';
++            break;
++        case 'v':
++            c = es5 ? '\v' : 'v';
+             break;
+         case 'x':
+             if(p + 2 >= end)
+@@ -362,7 +366,7 @@
+         if(!unescape_str)
+             return lex_error(ctx, E_OUTOFMEMORY);
+         memcpy(unescape_str, ptr, len * sizeof(WCHAR));
+-        if(!unescape(unescape_str, &len)) {
++        if(!unescape(unescape_str, &len, ctx->script->version >= SCRIPTLANGUAGEVERSION_ES5)) {
+             WARN("unescape failed\n");
+             return lex_error(ctx, E_FAIL);
+         }
+--- a/dlls/jscript/parser.h
++++ b/dlls/jscript/parser.h
+@@ -67,7 +67,7 @@
+ 
+ int hex_to_int(WCHAR);
+ BOOL is_identifier_char(WCHAR);
+-BOOL unescape(WCHAR*,size_t*);
++BOOL unescape(WCHAR*,size_t*,BOOL);
+ HRESULT parse_decimal(const WCHAR**,const WCHAR*,double*);
+ 
+ typedef enum {
