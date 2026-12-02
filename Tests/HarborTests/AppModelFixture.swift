@@ -54,10 +54,12 @@ import Testing
 
     /// A model on this library that starts nothing by itself. The secret for store games' IDs is never saved:
     /// a rescan that ends after `cleanUp` would bring the folder back with it.
-    func model(wine: Bool = true, installer: RuntimeInstaller? = nil, minimum: Int? = nil) -> AppModel {
+    func model(wine: Bool = true, installer: RuntimeInstaller? = nil, minimum: Int? = nil,
+               suggestedName: @escaping @Sendable (URL) -> String? = AddProgram.suggestedName(for:)) -> AppModel {
         AppModel(store: store, launcher: wine ? launcher : nil, runtimeInstaller: installer, minimumRuntimeSequence: minimum,
                  shortcuts: shortcuts.directory, salt: LaunchSalt(file: URL(filePath: "/dev/null/launch-salt")),
-                 templates: base.appending(path: "templates"), statistics: statistics, service: service, background: false)
+                 templates: base.appending(path: "templates"), statistics: statistics, service: service,
+                 suggestedName: suggestedName, background: false)
     }
 
     /// Statistics kept in settings of the fixture's own, never the test runner's.

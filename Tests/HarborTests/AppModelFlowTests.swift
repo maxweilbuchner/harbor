@@ -96,18 +96,19 @@ import Testing
 
     // MARK: Adding
 
-    /// The first add is still reading its file (a named pipe that someone holds open for writing isn't read to
-    /// its end): a second one is refused, and Cancel then leaves nothing of the first.
+    /// The first add is still reading its file (the read is held here; a named pipe doesn't do it, reading one
+    /// fails at once): a second one is refused, and Cancel then leaves nothing of the first.
     @Test(.timeLimit(.minutes(1))) func aSecondAddWhileTheFirstFileIsBeingReadIsRefused() async throws {
         let f = try AppModelFixture()
         defer { f.cleanUp() }
-        let slow = f.base.appending(path: "Media/slow.exe")
-        try fm.createDirectory(at: slow.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try #require(mkfifo(slow.path, 0o644) == 0)
-        let held = try FileHandle(forUpdating: slow)
-        defer { try? held.close() }
+        let slow = try f.installer("Media/slow.exe")
         let other = try f.installer("Other/setup.exe")
-        let model = f.model()
+        let read = DispatchSemaphore(value: 0)
+        defer { read.signal() }      // a test that ends early doesn't leave the read waiting
+        let model = f.model(suggestedName: { file in
+            if file.lastPathComponent == "slow.exe" { read.wait() }
+            return AddProgram.suggestedName(for: file)
+        })
         let first = Task { await model.add(slow) }
         try await f.wait(for: "the first add") { model.addState != nil }
 
@@ -117,7 +118,7 @@ import Testing
         // The sheet goes at once; the add itself ends when the read does.
         model.cancelAdd()
         #expect(model.addState == nil)
-        try held.close()
+        read.signal()
         await first.value
         #expect(model.addState == nil && model.pendingDuplicate == nil)
         #expect(f.store.list().isEmpty && f.trashed().isEmpty && f.calls().isEmpty)

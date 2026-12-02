@@ -147,6 +147,8 @@ final class AppModel {
     private let shortcuts: AppShortcuts
     private let salt: LaunchSalt
     private let templates: URL
+    /// Reads the name a dropped file's bottle will get (`AddProgram.suggestedName`); tests give a slow one.
+    private let suggestedName: @Sendable (URL) -> String?
     /// Download of Windows support (the Wine runtime); nil when idle.
     var runtimeDownload: RuntimeDownload?
     /// Total download size offered on the empty state, once the manifest has been read.
@@ -461,7 +463,8 @@ final class AppModel {
     init(store: BottleStore, launcher: WineLauncher?, runtimeInstaller: RuntimeInstaller? = nil,
          minimumRuntimeSequence: Int? = nil, shortcuts: URL = AppShortcuts.defaultDirectory, salt: LaunchSalt = LaunchSalt(),
          templates: URL = PrefixTemplate.defaultDirectory, statistics: UsageStatistics = UsageStatistics(),
-         service: HarborService = .live, background: Bool = true) {
+         service: HarborService = .live, suggestedName: @escaping @Sendable (URL) -> String? = AddProgram.suggestedName(for:),
+         background: Bool = true) {
         self.statistics = statistics
         self.service = service
         self.store = store
@@ -471,6 +474,7 @@ final class AppModel {
         self.shortcuts = AppShortcuts(directory: shortcuts)
         self.salt = salt
         self.templates = templates
+        self.suggestedName = suggestedName
         // The first scan happens before the window exists, so the library never flashes its empty state.
         show(Self.scan(store, salt: salt))
         runtimeVersions = Self.versions(of: launcher)
@@ -656,7 +660,7 @@ final class AppModel {
         let id = state.id
         showSheet(state)
         // Reading the file happens off the main actor, so a slow or hostile file can't freeze the window.
-        let suggested = await Task.detached { AddProgram.suggestedName(for: file) }.value
+        let suggested = await Task.detached { [suggestedName] in suggestedName(file) }.value
         // Cancelled meanwhile: the sheet is gone, and another add's may be up by now.
         guard addState?.id == id else { return }
         if !allowDuplicate, let name = suggested,
