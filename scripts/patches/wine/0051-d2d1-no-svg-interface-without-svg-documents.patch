@@ -1,0 +1,27 @@
+Harbor: d2d1: a device context doesn't offer ID2D1DeviceContext5 and 6 while it can't create SVG documents (#93).
+
+The device context answered QueryInterface for ID2D1DeviceContext5 and 6, whose first method,
+CreateSvgDocument(), is a stub that returns E_NOTIMPL. Microsoft 365 Excel asks for the interface when it
+draws the account flyout, creates its icons as SVG documents, and treats the failure as fatal: clicking the
+account button ended Excel with its own fail-fast exception (0x1e3c3840). Without the interface Excel takes
+the path it has for older systems and the flyout opens. This was the fourth Direct2D change of the Excel
+spike and was left out when the other three landed, because Excel's main window doesn't need it.
+
+Test: WindowsTests/d2d.
+
+--- a/dlls/d2d1/device.c
++++ b/dlls/d2d1/device.c
+@@ -220,9 +220,10 @@
+ 
+     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
+ 
+-    if (IsEqualGUID(iid, &IID_ID2D1DeviceContext6)
+-            || IsEqualGUID(iid, &IID_ID2D1DeviceContext5)
+-            || IsEqualGUID(iid, &IID_ID2D1DeviceContext4)
++    /* HARBOR HACK: ID2D1DeviceContext5 and 6 are not offered while CreateSvgDocument() is a stub. A caller that
++     * gets the interface draws its icons as SVG documents and treats the failure as fatal (Excel's account
++     * flyout); one that doesn't get it takes its older path. */
++    if (IsEqualGUID(iid, &IID_ID2D1DeviceContext4)
+             || IsEqualGUID(iid, &IID_ID2D1DeviceContext3)
+             || IsEqualGUID(iid, &IID_ID2D1DeviceContext2)
+             || IsEqualGUID(iid, &IID_ID2D1DeviceContext1)

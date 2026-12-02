@@ -121,6 +121,15 @@ int main()
     check(SUCCEEDED(hr), "an effect with a node that is not a draw transform can be created", detail);
     if (own) own->Release();
 
+    // 0051: the device context doesn't offer ID2D1DeviceContext5, whose CreateSvgDocument() Wine only stubs. (When
+    // Wine can make SVG documents, this check has to call that method instead.)
+    static const GUID iid_device_context5 = {0x7836d248, 0x68cc, 0x4df6, {0xb9, 0xe8, 0xde, 0x99, 0x1b, 0xf6, 0x2e, 0xb7}};
+    IUnknown *dc5 = nullptr;
+    hr = dc->QueryInterface(iid_device_context5, (void **)&dc5);
+    sprintf(detail, "QueryInterface 0x%08lx", hr);
+    check(hr == E_NOINTERFACE, "a device context that can't make SVG documents doesn't offer the interface for them", detail);
+    if (dc5) dc5->Release();
+
     // 0028: taking an effect's input away again. Crashed (AddRef on NULL), so this is the last check.
     ID2D1Effect *tile = nullptr;
     hr = dc->CreateEffect(CLSID_D2D1Tile, &tile);
