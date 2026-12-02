@@ -3,7 +3,7 @@
 # (build/out/wine unless HARBOR_WINE_ROOT is set) and prints PASS/FAIL per backend and API.
 # Needs a logged-in GUI session: the programs open small windows for about a second.
 #
-#   WindowsTests/graphics/run.sh            # d3dmetal + wined3d
+#   WindowsTests/graphics/run.sh            # d3dmetal + wined3d (wined3d fails d3d11tri by design, see below)
 #   WindowsTests/graphics/run.sh d3dmetal   # one backend
 #   WindowsTests/graphics/run.sh dxmt       # DXMT (D3D11 only: its dxgi replaces the one Wine's D3D12 needs)
 set -u
@@ -29,6 +29,18 @@ for backend in ${1:-d3dmetal wined3d}; do
     # offscreen and window, and one that passes the first and crashes in the second has failed.
     all=$("$CLI" run-with "$BOTTLE" "$backend" "$PWD/build/WindowsTests/graphics/$test.exe" "$win_out" 2>/dev/null); rc=$?
     result=$(printf '%s\n' "$all" | grep -E '^(PASS|FAIL)')
+    # Expected, not a failure of the run: wined3d's OpenGL renderer reaches feature level 10_1 on macOS (its
+    # Vulkan one 9_3 on MoltenVK, #99), and the triangle's shaders are shader model 5. Direct3D 11 at level 11
+    # is what D3DMetal and DXMT are for. A pass here is said too, so that this note gets removed.
+    if [ "$backend" = wined3d ] && [ "$test" = d3d11tri ]; then
+      level=$(printf '%s\n' "$all" | tr -d '\r' | sed -n 's/^INFO feature level //p')   # Windows line ends
+      if [ "$level" = 0xa100 ] && [ "$(printf '%s' "$result" | tr -d '\r')" = "FAIL CreateVertexShader: hr=0x80070057" ]; then
+        echo "$backend: EXPECTED FAIL $test: feature level $level, no shader model 5"
+      else
+        echo "$backend: FAIL $test: expected feature level 0xa100 and CreateVertexShader to fail, got level ${level:-none}: $result"; status=1
+      fi
+      continue
+    fi
     [ -n "$result" ] || result="FAIL $test: no result (crashed?)"
     echo "$backend: $result" | sed 's/ -> .*//'
     echo "$result" | grep -q FAIL && status=1

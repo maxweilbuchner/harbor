@@ -1,0 +1,35 @@
+Harbor: wined3d: with no renderer set, OpenGL is tried before Vulkan (#99).
+
+CrossOver's sources take the Vulkan renderer first on macOS (CW HACK 18311), which suits the MoltenVK CrossOver
+ships. Harbor ships upstream MoltenVK, which has no geometry shaders, and wined3d's Vulkan renderer needs them
+for feature level 10: a Direct3D 11 device came out at level 9_3. Direct2D can't create its device on that
+(CreateWicBitmapRenderTarget failed with E_FAIL in a fresh bottle), and Microsoft 365 Excel showed nothing.
+macOS's OpenGL gives level 10_1. Vulkan stays the fallback when OpenGL gives no adapter, and
+HKCU\Software\Wine\Direct3D "renderer" still chooses either one.
+
+Affected: programs on wined3d that use Direct3D 10 or 11, Direct2D among them. Not affected: Direct3D 9 and
+older (already on OpenGL), Direct3D 12 (vkd3d), and programs on D3DMetal or DXMT.
+
+Test: WindowsTests/d2d and WindowsTests/graphics/childswap.sh, which no longer set the renderer.
+
+--- a/dlls/wined3d/directx.c
++++ b/dlls/wined3d/directx.c
+@@ -3528,13 +3528,13 @@
+     if (wined3d_settings.renderer == WINED3D_RENDERER_OPENGL)
+         return wined3d_adapter_gl_create(ordinal, wined3d_creation_flags);
+ 
+-    /* CW HACK 18311: Use the Vulkan renderer on macOS. */
+-    if ((adapter = wined3d_adapter_vk_create(ordinal, wined3d_creation_flags)))
++    /* HARBOR HACK: OpenGL first, Vulkan only if OpenGL gives no adapter. CrossOver takes Vulkan first here
++     * (CW HACK 18311), for its own MoltenVK. On upstream MoltenVK, which has no geometry shaders, the Vulkan
++     * renderer stops at feature level 9_3; macOS's OpenGL reaches 10_1, which Direct2D and Office need. */
++    if (!(adapter = wined3d_adapter_gl_create(ordinal, wined3d_creation_flags))
++            && (adapter = wined3d_adapter_vk_create(ordinal, wined3d_creation_flags)))
+         ERR_(winediag)("Using the Vulkan renderer for d3d10/11 applications.\n");
+ 
+-    if (!adapter)
+-        adapter = wined3d_adapter_gl_create(ordinal, wined3d_creation_flags);
+-
+     return adapter;
+ }
+ 

@@ -13,10 +13,6 @@ BOTTLE="d2d-test-$$"
 cleanup() { "$CLI" stop "$BOTTLE" 2>/dev/null; rm -rf "$HOME/Library/Application Support/Harbor/Bottles/$BOTTLE"; }
 trap cleanup EXIT; trap 'exit 130' INT TERM HUP
 "$CLI" create "$BOTTLE" --mac-files >/dev/null || exit 1
-# Direct2D draws through wined3d, and wined3d's Vulkan renderer (the default here) can't create the device it
-# asks for: use the OpenGL one, as an Excel bottle does.
-"$CLI" run "$BOTTLE" reg add 'HKCU\Software\Wine\Direct3D' /v renderer /d gl /f >/dev/null 2>&1 || exit 1
-"$CLI" stop "$BOTTLE" 2>/dev/null
 # The program's own exit status counts as well as its lines (a pipe into grep would report grep's): one that
 # prints PASS and then crashes has failed, and so has one that printed fewer results than it has checks.
 all=$("$CLI" run "$BOTTLE" "$PWD/build/WindowsTests/d2d/d2d.exe" 2>/dev/null); rc=$?

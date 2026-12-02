@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks what reaches the screen from a swap chain in a child window (WindowsTests/graphics/childswap.c), through
-# wined3d's OpenGL renderer, which is what Office uses (#94). Captures the test program's own window by its
+# wined3d's OpenGL renderer, which is wined3d's default (patch 0052) and what Office uses (#94). Captures the test program's own window by its
 # window number, so other windows in front of it or another Space being shown don't matter, and samples three
 # places in it. Modes: blt and alpha (worked before the patches), flip (0029), none (0030), stack (0031),
 # still (0034), dcomp (0035).
@@ -19,7 +19,8 @@ RUN=""
 cleanup() { [ -z "$RUN" ] || kill "$RUN" 2>/dev/null; "$CLI" stop "$BOTTLE" 2>/dev/null; rm -rf "$HOME/Library/Application Support/Harbor/Bottles/$BOTTLE"; }
 trap cleanup EXIT; trap 'exit 130' INT TERM HUP
 "$CLI" create "$BOTTLE" --mac-files >/dev/null || exit 1
-"$CLI" run "$BOTTLE" reg add 'HKCU\Software\Wine\Direct3D' /v renderer /d gl /f >/dev/null 2>&1 || exit 1
+# A new bottle's first start can take longer than the wait for READY below: have it behind us.
+"$CLI" run "$BOTTLE" cmd /c exit >/dev/null 2>&1 || exit 1
 "$CLI" stop "$BOTTLE" 2>/dev/null
 status=0
 for mode in ${1:-blt alpha flip none stack still dcomp}; do

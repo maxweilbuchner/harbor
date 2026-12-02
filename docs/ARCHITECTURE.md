@@ -247,6 +247,9 @@ An independent review re-checked the plan against the code and runtime. Items ma
    a windowed flip-model swap chain (30 presented frames). On stock Wine 11.21 + D3DMetal both crash at device
    creation, which confirms the reason for M2. Plain Wine: D3D12 (vkd3d → MoltenVK) passes; D3D11 only reaches
    feature level 9.3 on MoltenVK, so SM5 shaders fail, which is why DXMT/DXVK matter for D3D11 without D3DMetal.
+   Since Wine patch 0052 (2026-12-02, #99) wined3d takes its OpenGL renderer before the Vulkan one: feature level
+   10.1, enough for Direct2D and Office, which draw through wined3d. SM5 shaders still fail there; the test run
+   names that as expected.
    **Real programs (2026-11-19):**
    - Unigine Heaven 4.0 (32-bit only): silent Inno install in 16 s; its Qt WebKit launcher renders correctly.
      OpenGL mode fails (`wglCreateContextAttribsARB` failed; likely a compatibility-profile request macOS can't
