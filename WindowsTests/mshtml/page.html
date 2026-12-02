@@ -8,6 +8,7 @@
 <body>
 <div id="menu"><!-- a comment before the first element --><span id="first"></span></div>
 <div id="root"></div>
+<div style="display:flex;width:100px"><input style="flex:1 1 auto;width:100%"><div id="wrap"><button style="width:40px">x</button></div></div>
 <div id="row" style="display:flex;width:100px"><input id="field" style="flex:1 1 auto;width:100%"><button style="width:40px;flex:none">x</button></div>
 <script>
 var menu = document.getElementById("menu");
@@ -32,7 +33,7 @@ window.onload = function() {
     } catch (e) { lastIndex = "threw"; }
     try { history.replaceState({ n: 1 }, "", "?x=1"); state = history.state.n + ":" + location.search; } catch (e) { state = "threw"; }
     document.title = "mode=" + document.documentMode + " children=" + children + " apply=" + apply + " defer=" + window.deferOk +
-        " reduceRight=" + reduced + " status=" + status + " defined=" + defined + " lastIndex=" + lastIndex + " vtab=" + vtab + " flex=" + Math.round(document.getElementById("field").getBoundingClientRect().width) + " state=" + state + " end";
+        " reduceRight=" + reduced + " status=" + status + " defined=" + defined + " lastIndex=" + lastIndex + " vtab=" + vtab + " flex=" + Math.round(document.getElementById("field").getBoundingClientRect().width) + " wrap=" + Math.round(document.getElementById("wrap").getBoundingClientRect().width) + " state=" + state + " end";
 };
 </script>
 </body>

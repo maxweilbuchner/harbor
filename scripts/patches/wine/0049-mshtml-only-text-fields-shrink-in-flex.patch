@@ -1,0 +1,36 @@
+Harbor: mshtml: only text fields get "min-width: 0" in IE 10 and 11 modes (#100).
+
+Patch 0048 gave every element "min-width: 0; min-height: 0" at agent level, on the reasoning that Internet
+Explorer 10 and 11 let any flex item shrink below its content. In Office's add-in Store window that made the
+wrapper around the search button shrink from 40 to 31 pixels, the button stuck out of it by 9, and the sidebar
+got a horizontal scrollbar. What the page needs, and what today's browsers do as well, is narrower: a text
+field (input, select, textarea) with a percentage width shrinks, and the other flex items keep their
+content's width. The rule now names only those three and only min-width.
+
+Test: WindowsTests/mshtml.
+
+--- a/dlls/mshtml/mutation.c
++++ b/dlls/mshtml/mutation.c
+@@ -289,9 +289,10 @@
+     /* FIXME: IE7 calls EnableModelless(TRUE), EnableModelless(FALSE) and sets interactive state here */
+ }
+ 
+-/* HARBOR HACK: Internet Explorer 10 and 11 let a flex item shrink below its content (they have no
+- * "min-width: auto"); Gecko doesn't. An agent-level rule gives pages written for them the layout they expect.
+- * Form controls are named because Gecko's own rules for them would win over "*". */
++/* HARBOR HACK: in Internet Explorer 10 and 11, and in today's browsers, a text field in a flex container
++ * shrinks below its default width; in Gecko its "min-width: auto" keeps it there. An agent-level rule for
++ * text fields gives pages the layout they expect. Other flex items keep their content's width: with a rule
++ * for everything, a wrapper around a button shrank and the button stuck out of it. */
+ static void load_ie_flex_sheet(HTMLDocumentNode *doc)
+ {
+     nsIDOMWindowUtils *window_utils = NULL;
+@@ -305,7 +306,7 @@
+     if(!window_utils)
+         return;
+ 
+-    nsACString_InitDepend(&uri, "data:text/css,*,input,select,textarea,button{min-width:0;min-height:0}");
++    nsACString_InitDepend(&uri, "data:text/css,input,select,textarea{min-width:0}");
+     nsres = nsIDOMWindowUtils_LoadSheetUsingURIString(window_utils, &uri, 0 /* AGENT_SHEET */);
+     if(NS_FAILED(nsres))
+         WARN("LoadSheetUsingURIString failed: %08lx\n", nsres);
