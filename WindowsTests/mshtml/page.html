@@ -18,6 +18,8 @@ try { apply = (function() { return arguments.length; }).apply(null, undefined); 
 var inlineRan = true;
 window.onload = function() {
     var reduced, status, state, defined, lastIndex, vtab = "\v".charCodeAt(0);
+    var pointer;
+    try { var root = document.getElementById("root"); root.style.pointerEvents = "none"; pointer = root.style.pointerEvents; } catch (e) { pointer = "threw"; }
     try { reduced = [1, 2, 3].reduceRight(function(a, b) { return a + "" + b; }); } catch (e) { reduced = "threw"; }
     try { var x = new XMLHttpRequest(); x.open("GET", "deferred.js"); status = x.status; } catch (e) { status = "threw"; }
     try {
@@ -33,7 +35,7 @@ window.onload = function() {
     } catch (e) { lastIndex = "threw"; }
     try { history.replaceState({ n: 1 }, "", "?x=1"); state = history.state.n + ":" + location.search; } catch (e) { state = "threw"; }
     document.title = "mode=" + document.documentMode + " children=" + children + " apply=" + apply + " defer=" + window.deferOk +
-        " reduceRight=" + reduced + " status=" + status + " defined=" + defined + " lastIndex=" + lastIndex + " vtab=" + vtab + " flex=" + Math.round(document.getElementById("field").getBoundingClientRect().width) + " wrap=" + Math.round(document.getElementById("wrap").getBoundingClientRect().width) + " state=" + state + " end";
+        " reduceRight=" + reduced + " status=" + status + " defined=" + defined + " lastIndex=" + lastIndex + " vtab=" + vtab + " flex=" + Math.round(document.getElementById("field").getBoundingClientRect().width) + " wrap=" + Math.round(document.getElementById("wrap").getBoundingClientRect().width) + " pointer=" + pointer + " state=" + state + " end";
 };
 </script>
 </body>

@@ -60,6 +60,7 @@ int wmain(int argc, WCHAR **argv)
     check(wcsstr(title, L" vtab=11 ") != NULL, "\"\\v\" in a string is a vertical tab");
     check(wcsstr(title, L" flex=60 ") != NULL, "a text field in a flex container shrinks below its default width");
     check(wcsstr(title, L" wrap=40 ") != NULL, "a flex item around a button keeps the button's width");
+    check(wcsstr(title, L" pointer=none ") != NULL, "style.pointerEvents can be set and read");
     check(wcsstr(title, L" state=1:?x=1 ") != NULL, "history.replaceState keeps the state and changes the address");
     return failed;
 }

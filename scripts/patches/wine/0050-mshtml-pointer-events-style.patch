@@ -1,0 +1,57 @@
+Harbor: mshtml: the pointer-events style property (#100).
+
+Setting or reading style.pointerEvents returned E_NOTIMPL. Internet Explorer 11 has the property, and
+pages set it from script: in Office's add-in Store window, pressing "Add" draws an overlay with
+pointer-events: none, the assignment threw, and the page replaced itself with "Something went wrong. Please
+try again later." The property is now one more entry in the style table, passed to Gecko like the others.
+
+Test: WindowsTests/mshtml.
+
+--- a/dlls/mshtml/htmlstyle.c
++++ b/dlls/mshtml/htmlstyle.c
+@@ -635,6 +635,11 @@
+         DISPID_IHTMLCSSSTYLEDECLARATION2_PERSPECTIVE,
+         DISPID_UNKNOWN,
+         ATTR_BUILTIN_NAME
++    },
++    {
++        L"pointer-events",
++        DISPID_IHTMLCSSSTYLEDECLARATION_POINTEREVENTS,
++        DISPID_A_POINTEREVENTS
+     },
+     {
+         L"position",
+@@ -6966,15 +6971,19 @@
+ static HRESULT WINAPI HTMLCSSStyleDeclaration_put_pointerEvents(IHTMLCSSStyleDeclaration *iface, BSTR v)
+ {
+     CSSStyle *This = impl_from_IHTMLCSSStyleDeclaration(iface);
+-    FIXME("(%p)->(%s)\n", This, debugstr_w(v));
+-    return E_NOTIMPL;
++
++    TRACE("(%p)->(%s)\n", This, debugstr_w(v));
++
++    return set_style_property(This, STYLEID_POINTER_EVENTS, v);
+ }
+ 
+ static HRESULT WINAPI HTMLCSSStyleDeclaration_get_pointerEvents(IHTMLCSSStyleDeclaration *iface, BSTR *p)
+ {
+     CSSStyle *This = impl_from_IHTMLCSSStyleDeclaration(iface);
+-    FIXME("(%p)->(%p)\n", This, p);
+-    return E_NOTIMPL;
++
++    TRACE("(%p)->(%p)\n", This, p);
++
++    return get_style_property(This, STYLEID_POINTER_EVENTS, p);
+ }
+ 
+ static HRESULT WINAPI HTMLCSSStyleDeclaration_put_stopColor(IHTMLCSSStyleDeclaration *iface, VARIANT v)
+--- a/dlls/mshtml/htmlstyle.h
++++ b/dlls/mshtml/htmlstyle.h
+@@ -131,6 +131,7 @@
+     STYLEID_PAGE_BREAK_AFTER,
+     STYLEID_PAGE_BREAK_BEFORE,
+     STYLEID_PERSPECTIVE,
++    STYLEID_POINTER_EVENTS,
+     STYLEID_POSITION,
+     STYLEID_RIGHT,
+     STYLEID_TABLE_LAYOUT,
