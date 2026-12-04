@@ -9,6 +9,7 @@ let package = Package(
     products: [
         .executable(name: "Harbor", targets: ["Harbor"]),
         .executable(name: "harbor-cli", targets: ["harbor-cli"]),
+        .executable(name: "harbor-signin", targets: ["harbor-signin"]),
         .library(name: "HarborKit", targets: ["HarborKit"]),
     ],
     dependencies: [
@@ -19,6 +20,7 @@ let package = Package(
         .target(name: "HarborKit", resources: [.process("Resources")]),
         .executableTarget(name: "Harbor", dependencies: ["HarborKit", .product(name: "Sparkle", package: "Sparkle")]),
         .executableTarget(name: "harbor-cli", dependencies: ["HarborKit"]),
+        .executableTarget(name: "harbor-signin", dependencies: ["HarborKit"]),
         .testTarget(name: "HarborKitTests", dependencies: ["HarborKit"],
                     resources: [.copy("Fixtures/app64.exe"), .copy("Fixtures/app32.exe"), .copy("Fixtures/game64.exe"),
                                 .copy("Fixtures/d3dapp64.exe"), .copy("Fixtures/Harbor-crash.ips")]),

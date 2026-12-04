@@ -33,7 +33,7 @@ run $BUILD
 run $TEST
 
 BIN=$(swift build --build-system native --show-bin-path 2>/dev/null)
-for product in Harbor harbor-cli; do
+for product in Harbor harbor-cli harbor-signin; do
   RECORDED=$(otool -l "$BIN/$product" | awk '/LC_BUILD_VERSION/{f=1} f&&/ sdk /{print $2; exit}')
   if [ "$RECORDED" != "$SDK" ]; then
     echo "check: $product records SDK $RECORDED, expected $SDK" >&2

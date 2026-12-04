@@ -31,10 +31,13 @@ if [ -z "${DEVELOPER_DIR:-}" ]; then export DEVELOPER_DIR=/Applications/Xcode.ap
 # Native build system: the default one records the deployment target as the SDK version (see scripts/check.sh).
 # (Not piped into grep directly: that would report grep's status and bundle a stale binary after a failed build.)
 log=$(mktemp)
-if ! swift build -c release --build-system native --product Harbor > "$log" 2>&1; then
-  grep -v "has been deprecated" "$log" >&2; rm -f "$log"; echo "bundle-app: build failed" >&2; exit 1
-fi
-grep -v "has been deprecated" "$log" || true; rm -f "$log"
+for product in Harbor harbor-signin; do
+  if ! swift build -c release --build-system native --product "$product" > "$log" 2>&1; then
+    grep -v "has been deprecated" "$log" >&2; rm -f "$log"; echo "bundle-app: build failed" >&2; exit 1
+  fi
+  grep -v "has been deprecated" "$log" || true
+done
+rm -f "$log"
 BIN="$(swift build -c release --build-system native --show-bin-path 2>/dev/null)/Harbor"
 
 APP=build/app/Harbor.app
@@ -98,6 +101,34 @@ $( [ -n "${RUNTIME_MIN_SEQUENCE:-}" ] && echo "  <key>HarborMinimumRuntimeSequen
 EOF
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
+# The Microsoft sign-in helper (issue #97; Sources/harbor-signin), as an app of its own inside Harbor.app: while
+# its window is open it is "Harbor" with Harbor's icon in the Dock, and it has Harbor's sentences in its Resources.
+HELPER="$APP/Contents/Helpers/Harbor Sign-In.app"
+mkdir -p "$HELPER/Contents/MacOS" "$HELPER/Contents/Resources"
+cp "$(dirname "$BIN")/harbor-signin" "$HELPER/Contents/MacOS/"
+ditto "$APP/Contents/Resources/en.lproj" "$HELPER/Contents/Resources/en.lproj"
+cp "$APP/Contents/Resources/Assets.car" "$HELPER/Contents/Resources/"
+cat > "$HELPER/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID.signin</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleName</key><string>Harbor</string>
+  <key>CFBundleDisplayName</key><string>Harbor</string>
+  <key>CFBundleExecutable</key><string>harbor-signin</string>
+  <key>CFBundleIconName</key><string>Harbor</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+EOF
+plutil -lint "$HELPER/Contents/Info.plist" >/dev/null
+
 # Hardened runtime, secure timestamp. Harbor spawns Wine as separate processes, so it needs no
 # JIT/unsigned-memory/library-validation exceptions itself.
 # Ad-hoc builds (local testing) skip the hardened runtime: its library validation rejects an ad-hoc
@@ -114,6 +145,7 @@ sign --preserve-metadata=entitlements "$FW/Versions/B/XPCServices/Downloader.xpc
 sign "$FW/Versions/B/Autoupdate"
 sign "$FW/Versions/B/Updater.app"
 sign "$FW"
+sign "$HELPER"
 sign "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP" || { echo "bundle-app: signature verification failed" >&2; exit 1; }
 codesign -dv "$APP" 2>&1 | grep -E 'Identifier|flags|TeamIdentifier' | sed -E 's/TeamIdentifier=.*/TeamIdentifier=(set)/'

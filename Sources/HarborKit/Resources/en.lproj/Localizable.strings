@@ -44,6 +44,7 @@
 "Checking for updates…" = "Checking for updates…";
 "Checking what kind of program this is." = "Checking what kind of program this is.";
 "Choose File…" = "Choose File…";
+"Close Window" = "Close Window";
 "Compatibility" = "Compatibility";
 "Copy" = "Copy";
 "Copy Reference" = "Copy Reference";
@@ -56,6 +57,7 @@
 "Couldn’t save the setting: %@" = "Couldn’t save the setting: %@";
 "Couldn’t send the report. %@" = "Couldn’t send the report. %@";
 "Couldn’t update. %@" = "Couldn’t update. %@";
+"Cut" = "Cut";
 "D3DMetal (games)" = "D3DMetal (games)";
 "D3DMetal (Games)" = "D3DMetal (Games)";
 "Dismiss" = "Dismiss";
@@ -73,6 +75,7 @@
 "Drag a program, its installer (.exe or .msi) or its folder into this window. Harbor sets everything up." = "Drag a program, its installer (.exe or .msi) or its folder into this window. Harbor sets everything up.";
 "DXMT" = "DXMT";
 "DXMT (other Direct3D 10 and 11 programs)" = "DXMT (other Direct3D 10 and 11 programs)";
+"Edit" = "Edit";
 "End the installer and add nothing" = "End the installer and add nothing";
 "End the installer and add what it has installed" = "End the installer and add what it has installed";
 "End the installer. This also quits %@ if it is running." = "End the installer. This also quits %@ if it is running.";
@@ -106,6 +109,7 @@
 "Installing again creates a second, separate copy." = "Installing again creates a second, separate copy.";
 "Installing Rosetta…" = "Installing Rosetta…";
 "Looking for what the installer added." = "Looking for what the installer added.";
+"Microsoft’s sign-in page couldn’t be loaded: %@" = "Microsoft’s sign-in page couldn’t be loaded: %@";
 "Move to Trash" = "Move to Trash";
 "Newer Windows support is available for a newer Harbor. Choose Harbor > Check for Updates…" = "Newer Windows support is available for a newer Harbor. Choose Harbor > Check for Updates…";
 "No Apps Yet" = "No Apps Yet";
@@ -121,6 +125,7 @@
 "Opening %@ although Windows couldn’t be updated for it: %@" = "Opening %@ although Windows couldn’t be updated for it: %@";
 "Opens the program" = "Opens the program";
 "Other programs installed alongside it stay in your library." = "Other programs installed alongside it stay in your library.";
+"Paste" = "Paste";
 "Preparing Windows for %@…" = "Preparing Windows for %@…";
 "Privacy" = "Privacy";
 "Privacy Page" = "Privacy Page";
@@ -145,6 +150,7 @@
 "Rosetta wasn’t installed: %@" = "Rosetta wasn’t installed: %@";
 "Running" = "Running";
 "Search Programs" = "Search Programs";
+"Select All" = "Select All";
 "Send to Harbor" = "Send to Harbor";
 "Sent next" = "Sent next";
 "Setting up a separate Windows environment for your games." = "Setting up a separate Windows environment for your games.";
@@ -153,6 +159,7 @@
 "Share Anonymous Statistics?" = "Share Anonymous Statistics?";
 "Show in Finder" = "Show in Finder";
 "Show Log" = "Show Log";
+"Sign in to Microsoft" = "Sign in to Microsoft";
 "Steam updates itself on its first start, which can take a few minutes." = "Steam updates itself on its first start, which can take a few minutes.";
 "Stop" = "Stop";
 "Stopped installing %@." = "Stopped installing %@.";

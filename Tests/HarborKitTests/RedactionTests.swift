@@ -131,4 +131,43 @@ import Testing
         #expect(out == "/Users/[user]/x by user Name on host")
         #expect(Redaction.redact(out, identity: user) == out)
     }
+
+    // MARK: A sign-in (#97)
+
+    @Test func tokensAndCodesOfASignInAreTakenOut() {
+        // The token a program is handed, as Wine prints a string, and Microsoft's answer.
+        #expect(redact(#"L"access_token=EwBIA8l6%2BAAU&id_token=aaa.bbb.ccc&token_type=bearer&client_info=eyJ1aWQi&expires_in=3600""#)
+                == #"L"access_token=[token]&id_token=[token]&token_type=bearer&client_info=[token]&expires_in=3600""#)
+        #expect(redact(#"{"token_type":"bearer","access_token":"EwBIA8l6+AAU","refresh_token" : "M.C5_BAY.0.U.-Cg!x*y$","expires_in":3600}"#)
+                == #"{"token_type":"bearer","access_token":"[token]","refresh_token" : "[token]","expires_in":3600}"#)
+        #expect(redact("grant_type=refresh_token&refresh_token=M.C5_BAY.0.U.-Cg%21x&scope=openid")
+                == "grant_type=refresh_token&refresh_token=[token]&scope=openid")
+        // The address a sign-in ends on.
+        #expect(redact("https://login.live.com/oauth20_desktop.srf?code=M.C5_BAY.2.U.1f2e3d4c&lc=1033")
+                == "https://login.live.com/oauth20_desktop.srf?code=[token]&lc=1033")
+        // A token by itself, wherever it stands.
+        #expect(redact("Authorization: Bearer eyJhbGciOiJSUzI1NiIs.eyJvaWQiOiIwMDAwMDAwMC0w.c2lnbmF0dXJl sent")
+                == "Authorization: Bearer [token] sent")
+    }
+
+    @Test func anEmailAddressIsTakenOut() {
+        #expect(redact("login_hint=anna.example%40outlook.com&x=1, signed in as Anna.Example+work@mail.example.co.uk.")
+                == "login_hint=[address]&x=1, signed in as [address].")
+        #expect(redact(#"L"LoginHint" -> L"jörg@example.org""#) == #"L"LoginHint" -> L"[address]""#)
+    }
+
+    /// What only looks like one of them.
+    @Test func whatALogSaysAnywayStays() {
+        for line in ["Process exited with code=3 (0x3)", "wine: Call to unimplemented function d3d11.dll.D3D11On12CreateDevice@40, aborting",
+                     "err:module:import_dll Library MSVCP140.dll (which is needed by L\"C:\\\\Game\\\\game.exe\") not found",
+                     "GL_VERSION 4.1 Metal - 90.5 @ 2x", "token_type=bearer&expires_in=3600", "0024:fixme:ole:CoCreate {eyJ}"] {
+            #expect(redact(line) == line, "\(line)")
+        }
+    }
+
+    @Test func redactingASignInTwiceChangesNothingMore() {
+        let once = redact(#"access_token=abc&code=1 "id_token":"x.y.z" ?code=12345678 anna@example.com"#)
+        #expect(once == #"access_token=[token]&code=1 "id_token":"[token]" ?code=[token] [address]"#)
+        #expect(redact(once) == once)
+    }
 }

@@ -39,6 +39,8 @@ public enum Redaction {
     public static let user = "[user]"
     public static let name = "[name]"
     public static let host = "[host]"
+    public static let token = "[token]"
+    public static let address = "[address]"
 
     /// A name shorter than this is only replaced as the home folder, never as a word or a path component by
     /// itself: a user called "al" or "n" would take `\n` and every "al" out of a log and say nothing by it.
@@ -58,9 +60,9 @@ public enum Redaction {
     /// 4. the user name as a folder anywhere else (`/Volumes/Backup/anna/`);
     /// 5. the user name as a word. Not inside one: a user called "max" leaves "maximum" as it is.
     /// Names match in any case, percent-encoded, and escaped the way Wine prints characters outside ASCII.
-    /// Running it twice changes nothing more.
+    /// Before all of that, what a sign-in leaves in a log (`withoutSignIn`). Running it twice changes nothing more.
     public static func redact(_ text: String, identity: MacIdentity) -> String {
-        var out = text
+        var out = withoutSignIn(text)
         let separator = #"(?:/|\\{1,2})"#
         let folders = identity.home.split(separator: "/").map(String.init)
         if let last = folders.last {
@@ -86,6 +88,18 @@ public enum Redaction {
             out = replace(before + spellings(name) + after, in: out, with: user)
         }
         return out
+    }
+
+    /// `text` without what signing in to an account can leave in it (issue #97), whoever's account it is:
+    /// tokens and one-time codes, as a field of a sign-in address or of Microsoft's answer and standing alone,
+    /// and e-mail addresses. A code only where it is a field of an address: "exit code=3" stays.
+    static func withoutSignIn(_ text: String) -> String {
+        let secret = "access_token|id_token|refresh_token|client_info"
+        var out = replace(#"(?<![\p{L}\p{N}_])(\#(secret))=[^&\s"'\\]+"#, in: text, with: "$1=" + token)
+        out = replace(#""(\#(secret))"(\s*:\s*)"[^"]*""#, in: out, with: "\"$1\"$2\"" + token + "\"")
+        out = replace(#"([?&]code)=[^&\s"'\\]{8,}"#, in: out, with: "$1=" + token)
+        out = replace(#"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"#, in: out, with: token)
+        return replace(#"[\p{L}\p{N}._%+-]+(?:@|%40)[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}"#, in: out, with: address)
     }
 
     /// Not after or before a letter, a digit or `_`.
