@@ -4,6 +4,7 @@ What changed in each Harbor release, newest first. The website's changelog page 
 
 ## Unreleased
 
+- With Windows support 26.3.0 (11), which installs itself: more of Microsoft 365 Excel works. Its account button opens its panel, "Add" in the add-in Store opens its confirmation, and programs that draw with Direct2D show their windows in a newly made Windows environment. This revision also carries the Windows half of signing in to a personal Microsoft account. Signing in itself needs the next Harbor release; until then "Sign in" in Office still doesn't sign you in. Excel is not supported yet.
 - With Windows support 26.3.0 (10), which installs itself: web pages that programs show in their own windows work in more cases. Pages written for Internet Explorer 10 and 11 run scripts and lay out more faithfully, and a browser view (WebView2) embedded in another program's window shows its picture and takes clicks and typing. Programs that draw with Direct2D or with many small Direct3D surfaces inside one window draw completely more often. This is groundwork for Microsoft 365; Excel is not supported yet.
 
 ## 0.1.8 (2026-11-25)
