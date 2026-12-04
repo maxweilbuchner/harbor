@@ -134,10 +134,13 @@ known-program table. Downloads cached in `Caches/Harbor`.
   so the installer can't change the files beside it. The one exception to "nothing is linked in": a folder too
   large to copy (over 5000 files or 2 GB) on a writable drive is still linked for the install.
 - `winemenubuilder` disabled (Harbor does its own Mac integration). (Done.)
-- **Microsoft account** (issue #97; the Mac side exists, the Windows side is the next step). Office signs in
-  through Windows' account broker, which Wine doesn't have. The stand-in in the bottle keeps no secret: for
-  each token it starts `harbor-signin` (in Harbor.app as `Contents/Helpers/Harbor Sign-In.app`), writes one
-  line and reads one back (`MicrosoftSignIn.Request`, `.Reply`). The helper shows Microsoft's sign-in page in a
+- **Microsoft account** (issue #97; both sides exist, in Harbor's own Wine from the revision after 10; Excel
+  signed in with a personal account on 2026-12-04). Office signs in through Windows' account broker, which Wine doesn't have. The
+  stand-in is a Wine DLL (`scripts/patches/wine/0053`, test `WindowsTests/webcore/run.sh`) and keeps no secret:
+  for each token it starts the program `HARBOR_SIGNIN` names, which `WineLauncher.environment` sets and neither
+  the user's environment nor a bottle's variables can (`harbor-signin`; in Harbor.app
+  `Contents/Helpers/Harbor Sign-In.app`), writes one line and reads one back (`MicrosoftSignIn.Request`,
+  `.Reply`). It remembers a token until most of its lifetime is over and, for five seconds, who is signed in. The helper shows Microsoft's sign-in page in a
   window whose cookies are gone with it, exchanges the code at `login.live.com` and keeps the refresh token in
   the login Keychain, one item per bottle (`SignInStore`); only the access token the program asked for enters
   the bottle. Only the helper reads that item: the Keychain asks the user about any other program, Harbor.app

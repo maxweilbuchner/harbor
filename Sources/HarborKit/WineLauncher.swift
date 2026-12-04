@@ -6,11 +6,15 @@ public struct WineLauncher: Sendable {
     public let d3dmetal: D3DMetalRedist?
     /// Where derived runtimes (base Wine + a graphics layer) are cached.
     public let runtimesDirectory: URL
+    /// The program a bottle's Microsoft account sign-in is done by (`harbor-signin`), when there is one.
+    public let signIn: URL?
 
-    public init(runtime: WineRuntime, d3dmetal: D3DMetalRedist? = nil, runtimesDirectory: URL = WineLauncher.defaultRuntimesDirectory) {
+    public init(runtime: WineRuntime, d3dmetal: D3DMetalRedist? = nil, runtimesDirectory: URL = WineLauncher.defaultRuntimesDirectory,
+                signIn: URL? = MicrosoftSignIn.helper()) {
         self.runtime = runtime
         self.d3dmetal = d3dmetal
         self.runtimesDirectory = runtimesDirectory
+        self.signIn = signIn
     }
 
     /// DXMT, when the runtime ships it (Harbor's own builds do, under lib/dxmt).
@@ -170,12 +174,15 @@ public struct WineLauncher: Sendable {
         // captures the displays, which shuts out Mission Control. Games, on the D3DMetal runtime, keep the
         // display's real modes; emulation offers nothing above the desktop's current size.
         env["HARBOR_EMULATE_MODESET"] = D3DMetalRedist.isRuntime(runtime ?? self.runtime) ? nil : "1"
+        // Wine's stand-in for the Windows account broker (scripts/patches/wine/0053) starts this program for each
+        // token a program asks for. Never one the environment names: it is handed the tokens.
+        env["HARBOR_SIGNIN"] = signIn?.path
         // User variables may add to, but not replace, what Harbor depends on: the prefix, the server and loader
-        // that go with the runtime, and the two lists above. WINEDEBUG and HARBOR_EMULATE_MODESET are theirs to
+        // that go with the runtime, the sign-in helper, and the two lists above. WINEDEBUG and HARBOR_EMULATE_MODESET are theirs to
         // set: those are choices about one bottle, and nothing stops working.
         for (key, value) in bottle.settings.environment {
             switch key {
-            case "WINEPREFIX", "WINESERVER", "WINELOADER":
+            case "WINEPREFIX", "WINESERVER", "WINELOADER", "HARBOR_SIGNIN":
                 continue
             case "DYLD_FALLBACK_LIBRARY_PATH":
                 env[key] = [env[key], value].compactMap { $0 }.joined(separator: ":")

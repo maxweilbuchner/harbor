@@ -99,6 +99,20 @@ public struct MicrosoftSignIn: Sendable {
     static let redirect = "https://login.live.com/oauth20_desktop.srf"
 
     // The sign-in window's words (`harbor-signin`), here so that scripts/update-strings.sh finds them.
+    /// The helper program: inside Harbor.app (`Contents/Helpers/Harbor Sign-In.app`), or beside the running
+    /// program in a development build. `$HARBOR_SIGNIN` names another in development builds only.
+    public static func helper(environment: [String: String] = ProcessInfo.processInfo.environment, bundle: Bundle = .main) -> URL? {
+        #if DEBUG
+        // Development only: nothing in a user's environment may point a shipped app at another program.
+        if let override = environment["HARBOR_SIGNIN"] { return URL(filePath: override) }
+        #endif
+        let candidates = [
+            bundle.bundleURL.appending(path: "Contents/Helpers/Harbor Sign-In.app/Contents/MacOS/harbor-signin"),
+            bundle.executableURL?.deletingLastPathComponent().appending(path: "harbor-signin"),
+        ]
+        return candidates.compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
     public static var windowTitle: String { String(localized: "Sign in to Microsoft", bundle: Strings.bundle) }
     public static func pageFailed(_ reason: String) -> String {
         String(localized: "Microsoft’s sign-in page couldn’t be loaded: \(reason)", bundle: Strings.bundle)

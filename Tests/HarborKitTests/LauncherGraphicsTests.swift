@@ -161,6 +161,27 @@ import Testing
         #expect(env["WINEDEBUG"] == "+loaddll" && env["MY_VARIABLE"] == "1")
     }
 
+    /// Wine is told which program signs a bottle in to a Microsoft account (#97), and only Harbor says which:
+    /// that program is handed the tokens.
+    @Test func wineIsToldTheSignInHelperAndOnlyByHarbor() throws {
+        let (base, root) = try DXMTTests().runtime(withDXMT: false)
+        defer { try? fm.removeItem(at: root) }
+        var bottle = try BottleStore(directory: root.appending(path: "bottles")).create(name: "B")
+        bottle.settings.environment = ["HARBOR_SIGNIN": "/elsewhere/helper"]
+        let helper = URL(filePath: "/Applications/Harbor.app/Contents/Helpers/Harbor Sign-In.app/Contents/MacOS/harbor-signin")
+        let env = WineLauncher(runtime: base, signIn: helper).environment(for: bottle, base: ["HARBOR_SIGNIN": "/inherited/helper"])
+        #expect(env["HARBOR_SIGNIN"] == helper.path)
+        #expect(WineLauncher(runtime: base, signIn: nil).environment(for: bottle, base: ["HARBOR_SIGNIN": "/inherited/helper"])["HARBOR_SIGNIN"] == nil)
+
+        let app = root.appending(path: "Harbor.app")
+        let inApp = app.appending(path: "Contents/Helpers/Harbor Sign-In.app/Contents/MacOS/harbor-signin")
+        try fm.createDirectory(at: inApp.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("#!/bin/sh\n".utf8).write(to: inApp)
+        #expect(MicrosoftSignIn.helper(environment: [:], bundle: try #require(Bundle(url: app))) == nil)   // not a program
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: inApp.path)
+        #expect(MicrosoftSignIn.helper(environment: [:], bundle: try #require(Bundle(url: app)))?.path == inApp.path)
+    }
+
     /// A launch tidies up what an interrupted install left in the bottle, but not what was brought in a moment
     /// ago: an install in the same bottle may be between importing its installer and starting it.
     @Test func aLaunchLeavesFreshImportsAlone() async throws {
