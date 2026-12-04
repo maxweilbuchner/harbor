@@ -22,6 +22,7 @@
 "%@, the %lld games installed with it and their saved data go to the Trash. You can put them back from there until you empty it." = "%@, the %lld games installed with it and their saved data go to the Trash. You can put them back from there until you empty it.";
 "%lld programs’ data couldn’t be read." = "%lld programs’ data couldn’t be read.";
 "A newer version needs a newer Harbor. Update Harbor first." = "A newer version needs a newer Harbor. Update Harbor first.";
+"A program that is open stays signed in until you quit it." = "A program that is open stays signed in until you quit it.";
 "A Windows setup step ended with an error (status %@)." = "A Windows setup step ended with an error (status %@).";
 "Add a Windows program or installer" = "Add a Windows program or installer";
 "Add Epic Games Store" = "Add Epic Games Store";
@@ -109,6 +110,7 @@
 "Installing again creates a second, separate copy." = "Installing again creates a second, separate copy.";
 "Installing Rosetta…" = "Installing Rosetta…";
 "Looking for what the installer added." = "Looking for what the installer added.";
+"Microsoft Account" = "Microsoft Account";
 "Microsoft’s sign-in page couldn’t be loaded: %@" = "Microsoft’s sign-in page couldn’t be loaded: %@";
 "Move to Trash" = "Move to Trash";
 "Newer Windows support is available for a newer Harbor. Choose Harbor > Check for Updates…" = "Newer Windows support is available for a newer Harbor. Choose Harbor > Check for Updates…";
@@ -160,6 +162,7 @@
 "Show in Finder" = "Show in Finder";
 "Show Log" = "Show Log";
 "Sign in to Microsoft" = "Sign in to Microsoft";
+"Sign Out" = "Sign Out";
 "Steam updates itself on its first start, which can take a few minutes." = "Steam updates itself on its first start, which can take a few minutes.";
 "Stop" = "Stop";
 "Stopped installing %@." = "Stopped installing %@.";

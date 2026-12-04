@@ -42,8 +42,22 @@ import Testing
             try script.write(to: base.appending(path: "wine/bin/\(name)"), atomically: true, encoding: .utf8)
             try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: base.appending(path: "wine/bin/\(name)").path)
         }
+        // In place of harbor-signin, so that no test asks the real one about the user's Keychain: who is signed
+        // in to a bottle is a file `accounts/<bottle's folder>` holding the address.
+        let signIn = """
+        #!/bin/sh
+        read -r request
+        account="$(dirname "$0")/accounts/$(basename "$(dirname "$WINEPREFIX")")"
+        case "$request" in
+        mode=account) if [ -f "$account" ]; then echo "status=0&user_name=$(cat "$account")&account_id=1"; else echo "status=3"; fi;;
+        mode=sign-out) rm -f "$account"; echo "status=0";;
+        *) echo "status=5";;
+        esac
+        """
+        try signIn.write(to: base.appending(path: "signin"), atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: base.appending(path: "signin").path)
         launcher = WineLauncher(runtime: WineRuntime(root: base.appending(path: "wine")),
-                                runtimesDirectory: base.appending(path: "runtimes"))
+                                runtimesDirectory: base.appending(path: "runtimes"), signIn: base.appending(path: "signin"))
         store = BottleStore(directory: base.appending(path: "bottles"), trash: base.appending(path: "trash"))
         shortcuts = AppShortcuts(directory: base.appending(path: "shortcuts"))
     }
@@ -90,6 +104,12 @@ import Testing
         }
         try bottle.savePrograms(programs)
         return (bottle, programs)
+    }
+
+    /// Signs `bottle` in to a Microsoft account, as far as the fixture's helper knows.
+    func signIn(_ bottle: Bottle, as address: String) throws {
+        try fm.createDirectory(at: base.appending(path: "accounts"), withIntermediateDirectories: true)
+        try address.write(to: base.appending(path: "accounts/\(bottle.root.lastPathComponent)"), atomically: true, encoding: .utf8)
     }
 
     /// An installer to drop, at `path` below `base`.

@@ -184,6 +184,34 @@ import Testing
         #expect(f.store.list().count == 1 && f.trashed().isEmpty)
     }
 
+    // MARK: Microsoft account
+
+    /// Settings lists the bottles an account is signed in to, signing out takes one off the list, and a bottle
+    /// that goes to the Trash doesn't leave its account behind in the Keychain (#97).
+    @Test(.timeLimit(.minutes(1))) func anAccountIsListedSignedOutAndGoneWithItsBottle() async throws {
+        let f = try AppModelFixture()
+        defer { f.cleanUp() }
+        let excel = try f.bottle("Excel", programs: ["Excel"]).bottle
+        let word = try f.bottle("Word", programs: ["Word"]).bottle
+        _ = try f.bottle("Other", programs: ["Other"])
+        try f.signIn(excel, as: "anna%40example.com")
+        try f.signIn(word, as: "ben%40example.com")
+        let model = f.model()
+        let item = try await f.item("Word", in: model)
+        let accounts = f.base.appending(path: "accounts")
+
+        await model.refreshMicrosoftAccounts().value
+        #expect(model.microsoftAccounts.map(\.userName) == ["anna@example.com", "ben@example.com"])
+        #expect(model.microsoftAccounts.map(\.bottle.settings.name) == ["Excel", "Word"])
+
+        await model.signOut(try #require(model.microsoftAccounts.first)).value
+        #expect(model.microsoftAccounts.map(\.userName) == ["ben@example.com"])
+        #expect(try fm.contentsOfDirectory(atPath: accounts.path) == [word.root.lastPathComponent])
+
+        model.remove(item)
+        try await f.wait(for: "the bottle in the Trash") { f.trashed().count == 1 && (try? fm.contentsOfDirectory(atPath: accounts.path)) == [] }
+    }
+
     // MARK: Removing
 
     @Test(.timeLimit(.minutes(1))) func removingABottlesOnlyProgramMovesTheBottleToTheTrash() async throws {

@@ -1088,6 +1088,9 @@ final class AppModel {
                     try? launcher?.shutdown(item.bottle)
                     // To the Trash, not deleted: a removal must be undoable (Finder's Put Back).
                     do { try store.moveToTrash(item.bottle) } catch { return error.localizedDescription }
+                    // Its Microsoft account's Keychain item is not in the bottle and would stay behind for good.
+                    // A bottle put back asks to sign in again.
+                    if let helper = launcher?.signIn { _ = MicrosoftSignIn.ask(helper, .signOut, prefix: item.bottle.prefix) }
                     return nil
                 }.value
                 if let problem { status = String(localized: "Couldn’t move \(item.program.name) to the Trash: \(problem)") }
@@ -1105,6 +1108,43 @@ final class AppModel {
         }
         pendingRemoval = nil
         reload()
+    }
+
+    // MARK: Microsoft account
+
+    /// A bottle a Microsoft account is signed in to (issue #97), and the account's address.
+    struct MicrosoftAccount: Identifiable, Equatable, Sendable {
+        let bottle: Bottle
+        let userName: String
+        var id: Bottle.ID { bottle.id }
+    }
+
+    /// What Settings lists. Asked from the sign-in helper when Settings opens: only it reads the Keychain items.
+    private(set) var microsoftAccounts: [MicrosoftAccount] = []
+
+    @discardableResult
+    func refreshMicrosoftAccounts() -> Task<Void, Never> {
+        let (helper, bottles) = (launcher?.signIn, bottles)
+        return Task {
+            microsoftAccounts = await Task.detached { () -> [MicrosoftAccount] in
+                guard let helper else { return [] }
+                return bottles.compactMap { bottle in
+                    guard let reply = MicrosoftSignIn.ask(helper, .account, prefix: bottle.prefix), reply.status == .success else { return nil }
+                    return MicrosoftAccount(bottle: bottle, userName: reply.userName)
+                }
+            }.value
+        }
+    }
+
+    /// Forgets the account for its bottle. A program that is open keeps the tokens it has until it quits.
+    @discardableResult
+    func signOut(_ account: MicrosoftAccount) -> Task<Void, Never> {
+        microsoftAccounts.removeAll { $0 == account }
+        let helper = launcher?.signIn
+        return Task {
+            await Task.detached { if let helper { _ = MicrosoftSignIn.ask(helper, .signOut, prefix: account.bottle.prefix) } }.value
+            await refreshMicrosoftAccounts().value
+        }
     }
 
     /// Rosetta's installer is running (its administrator prompt may be up); the button is off meanwhile, or a

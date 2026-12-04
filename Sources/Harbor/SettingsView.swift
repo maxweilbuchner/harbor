@@ -59,6 +59,22 @@ struct SettingsView: View {
             } footer: {
                 Text("At most once a day: how many programs ran and how many didn’t, by cause. No program names, nothing that identifies you.") + Text(" ") + Text(privacyLink)
             }
+            if !model.microsoftAccounts.isEmpty {
+                Section {
+                    ForEach(model.microsoftAccounts) { account in
+                        LabeledContent {
+                            Button("Sign Out") { model.signOut(account) }
+                        } label: {
+                            Text(account.userName)
+                            Text(account.bottle.settings.name)
+                        }
+                    }
+                } header: {
+                    Text("Microsoft Account")
+                } footer: {
+                    Text("A program that is open stays signed in until you quit it.")
+                }
+            }
             if let versions = model.runtimeVersions {
                 Section("Graphics") {
                     LabeledContent("D3DMetal (games)", value: versions.d3dmetal ?? String(localized: "Not installed"))
@@ -70,6 +86,7 @@ struct SettingsView: View {
         .scrollDisabled(true)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
+        .task { model.refreshMicrosoftAccounts() }
     }
 
     /// "What Harbor sends", leading to the website's privacy page.

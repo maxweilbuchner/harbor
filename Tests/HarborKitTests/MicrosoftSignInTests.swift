@@ -210,5 +210,35 @@ import Testing
         #expect(reply.form == "status=0&user_name=anna%40example.com&account_id=id-1&token=access_token%3DA%252B1%26scope%3Da%2520b")
         #expect(MicrosoftSignIn.fields(reply.form)["token"] == reply.token)
         #expect(MicrosoftSignIn.Reply(status: .userInteractionRequired).form == "status=3")
+        #expect(MicrosoftSignIn.Reply(form: reply.form + "\n") == reply)
+        #expect(MicrosoftSignIn.Reply(form: "user_name=anna") == nil && MicrosoftSignIn.Reply(form: "status=2") == nil)
+    }
+
+    /// Harbor asks the helper the way the bottle does: the bottle in WINEPREFIX, one line in, one line out.
+    @Test func harborAsksTheHelperAboutABottle() throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appending(path: "harbor-signin-\(UUID().uuidString)")
+        try fm.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: base) }
+        let helper = base.appending(path: "helper")
+        try """
+        #!/bin/sh
+        read -r request
+        echo "noise" >&2
+        case "$request $WINEPREFIX" in
+        "mode=account /bottles/a/prefix") echo "status=0&user_name=anna%40example.com&account_id=id-1";;
+        "mode=sign-out /bottles/a/prefix") echo "status=0";;
+        "mode=account /bottles/silent/prefix") ;;
+        *) echo "status=3";;
+        esac
+        """.write(to: helper, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+
+        #expect(MicrosoftSignIn.ask(helper, .account, prefix: URL(filePath: "/bottles/a/prefix"))
+                == MicrosoftSignIn.Reply(status: .success, userName: "anna@example.com", accountID: "id-1"))
+        #expect(MicrosoftSignIn.ask(helper, .signOut, prefix: URL(filePath: "/bottles/a/prefix"))?.status == .success)
+        #expect(MicrosoftSignIn.ask(helper, .account, prefix: URL(filePath: "/bottles/b/prefix"))?.status == .userInteractionRequired)
+        #expect(MicrosoftSignIn.ask(helper, .account, prefix: URL(filePath: "/bottles/silent/prefix")) == nil)
+        #expect(MicrosoftSignIn.ask(base.appending(path: "missing"), .account, prefix: URL(filePath: "/bottles/a/prefix")) == nil)
     }
 }

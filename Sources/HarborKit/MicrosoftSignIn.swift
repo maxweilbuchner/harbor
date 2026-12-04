@@ -66,6 +66,14 @@ public struct MicrosoftSignIn: Sendable {
             self.token = token
         }
 
+        /// A reply as the helper printed it.
+        public init?(form: String) {
+            let fields = MicrosoftSignIn.fields(form.trimmingCharacters(in: .whitespacesAndNewlines))
+            guard let status = fields["status"].flatMap(Int.init).flatMap(Status.init(rawValue:)) else { return nil }
+            self.init(status: status, userName: fields["user_name"] ?? "", accountID: fields["account_id"] ?? "",
+                      token: fields["token"] ?? "")
+        }
+
         /// One line for the stand-in, in the form of a `Request`.
         public var form: String {
             var out = "status=\(status.rawValue)"
@@ -111,6 +119,25 @@ public struct MicrosoftSignIn: Sendable {
             bundle.executableURL?.deletingLastPathComponent().appending(path: "harbor-signin"),
         ]
         return candidates.compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
+    /// Asks `helper` about the bottle with `prefix` from the Mac side, the way the stand-in in the bottle does:
+    /// who is signed in (`.account`), or to sign out (`.signOut`). Harbor can't look itself: only the helper
+    /// reads the Keychain item. Waits for the helper, so not for the main thread. nil when it gave no answer.
+    public static func ask(_ helper: URL, _ mode: Request.Mode, prefix: URL) -> Reply? {
+        let process = Process()
+        let (input, output) = (Pipe(), Pipe())
+        process.executableURL = helper
+        process.environment = ProcessInfo.processInfo.environment.merging(["WINEPREFIX": prefix.path]) { $1 }
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        try? input.fileHandleForWriting.write(contentsOf: Data("mode=\(mode.rawValue)\n".utf8))
+        try? input.fileHandleForWriting.close()
+        let answer = (try? output.fileHandleForReading.readToEnd()) ?? nil
+        process.waitUntilExit()
+        return answer.flatMap { Reply(form: String(decoding: $0, as: UTF8.self)) }
     }
 
     public static var windowTitle: String { String(localized: "Sign in to Microsoft", bundle: Strings.bundle) }
