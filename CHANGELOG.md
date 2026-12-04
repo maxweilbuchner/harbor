@@ -2,9 +2,11 @@
 
 What changed in each Harbor release, newest first. The website's changelog page is built from this file.
 
-## Unreleased
+## 0.1.9 (2026-12-04)
 
-- With Windows support 26.3.0 (11), which installs itself: more of Microsoft 365 Excel works. Its account button opens its panel, "Add" in the add-in Store opens its confirmation, and programs that draw with Direct2D show their windows in a newly made Windows environment. This revision also carries the Windows half of signing in to a personal Microsoft account. Signing in itself needs the next Harbor release; until then "Sign in" in Office still doesn't sign you in. Excel is not supported yet.
+- Office programs can sign in to a personal Microsoft account: "Sign in" in Microsoft 365 Excel opens a Harbor window with Microsoft's own sign-in page. Harbor keeps you signed in in your Mac's Keychain, separately for each Windows environment; your password is typed on Microsoft's page and never passes through Harbor. This needs Windows support 26.3.0 (11), which installs itself. Work and school accounts are not supported yet.
+- Settings lists the Microsoft accounts you are signed in to, with Sign Out for each. Removing a program together with its Windows environment signs it out too.
+- With Windows support 26.3.0 (11), which installs itself: more of Microsoft 365 Excel works. Its account button opens its panel, "Add" in the add-in Store opens its confirmation, and programs that draw with Direct2D show their windows in a newly made Windows environment. This revision also carries the Windows half of signing in to a Microsoft account (above). Excel is not supported yet.
 - With Windows support 26.3.0 (10), which installs itself: web pages that programs show in their own windows work in more cases. Pages written for Internet Explorer 10 and 11 run scripts and lay out more faithfully, and a browser view (WebView2) embedded in another program's window shows its picture and takes clicks and typing. Programs that draw with Direct2D or with many small Direct3D surfaces inside one window draw completely more often. This is groundwork for Microsoft 365; Excel is not supported yet.
 
 ## 0.1.8 (2026-11-25)
