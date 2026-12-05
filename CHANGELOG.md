@@ -2,6 +2,10 @@
 
 What changed in each Harbor release, newest first. The website's changelog page is built from this file.
 
+## Unreleased
+
+- MSXML 6 is a new Windows component (Install Windows Component in a program's menu): Microsoft's own XML library, downloaded from Microsoft, for programs that go wrong with Harbor's built-in one.
+
 ## 0.1.9 (2026-12-04)
 
 - Office programs can sign in to a personal Microsoft account: "Sign in" in Microsoft 365 Excel opens a Harbor window with Microsoft's own sign-in page. Harbor keeps you signed in in your Mac's Keychain, separately for each Windows environment; your password is typed on Microsoft's page and never passes through Harbor. This needs Windows support 26.3.0 (11), which installs itself. Work and school accounts are not supported yet.

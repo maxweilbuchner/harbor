@@ -110,6 +110,10 @@ SHA-256, install steps (run installer with silent flags / extract / register DLL
 Windows versions. Triggered by Diagnose (e.g. missing `MSVCP140.dll` → "Install Visual C++ 2015–2022") or a
 known-program table. Downloads cached in `Caches/Harbor`.
 
+Compiled in so far (`Recipe.all`): Visual C++ 2015–2022, 2013 and 2010, the DirectX 9–11 extras, Microsoft's
+Direct3D shader compiler, .NET Framework 4.8 and MSXML 6. Each is Microsoft's own package from Microsoft's
+server, pinned by SHA-256, with the DLL overrides that make Wine load what it installed.
+
 ### Pilots (per-program setup)
 
 A pilot is one JSON file that describes a program's setup as data (format 1, issue #106): the Windows version,

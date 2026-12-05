@@ -49,7 +49,7 @@ public struct Recipe: Sendable, Identifiable, Equatable {
     /// Files put into the bottle as they are, for components that have no installer.
     public var files: [PackagedFile] = []
 
-    public static let all: [Recipe] = [vcrun2022, vcrun2013, vcrun2010, directx2010, d3dcompiler47, dotnet48]
+    public static let all: [Recipe] = [vcrun2022, vcrun2013, vcrun2010, directx2010, d3dcompiler47, dotnet48, msxml6]
 
     /// Microsoft's Direct3D shader compiler in place of Wine's. Programs that build their shaders when they
     /// start (everything on wgpu's DirectX 12 backend: Rust and Bevy games, for one) hand it HLSL that Wine's
@@ -72,6 +72,22 @@ public struct Recipe: Sendable, Identifiable, Equatable {
                              destination: "windows/syswow64/d3dcompiler_47.dll"),
             ])
     }()
+
+    /// Microsoft's MSXML 6 (Service Pack 2, KB2957482) in place of Wine's: Microsoft Office's installer and Excel
+    /// read their XML with it and go wrong with Wine's (#98).
+    ///
+    /// MSXML 6 has been part of Windows since Vista, and its installer says so and stops there (its
+    /// `SkipInstallCA` step ends with 1603), so Windows XP is presented while it runs. The one package holds the
+    /// 64-bit and the 32-bit library, each with its resource file `msxml6r.dll`.
+    public static let msxml6 = Recipe(
+        id: "msxml6", name: "MSXML 6",
+        downloads: [
+            Download(url: URL(string: "https://download.microsoft.com/download/2/7/7/277681BE-4048-4A58-ABBA-259C465B1699/msxml6-KB2957482-enu-amd64.exe")!,
+                     sha256: "260cd870851ffc3c6d10b71691f134e20d8d03ac26073bb36951eacb7aa85897",
+                     arguments: ["/q"], windowsVersion: "winxp64"),
+        ],
+        overrides: ["msxml6"],
+        marker: "msxml6.dll")
 
     /// Microsoft's .NET Framework 4.8 in place of Wine Mono, for programs Mono can't run.
     ///

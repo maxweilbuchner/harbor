@@ -140,6 +140,8 @@ case "components" where args.count == 2:
 case "install-component" where args.count == 3:
     let b = bottle(args[1])
     guard let recipe = Recipe.named(args[2]) else { fail("unknown component \(args[2]); see `components <bottle>`") }
+    // As the app's menu does it: what is there isn't downloaded and installed again.
+    if recipe.isInstalled(in: b) { print("\(recipe.name) is already installed in \(b.settings.name)"); exit(0) }
     try await launcher().install(recipe, in: b)
     if !recipe.isInstalled(in: b) { fail("\(recipe.name) installed in \(b.settings.name): NOT FOUND (no \(recipe.marker) of Microsoft's)") }
     print("\(recipe.name) installed in \(b.settings.name): verified")
