@@ -1,0 +1,193 @@
+Harbor: the package manager has IPackageManager6, so Microsoft 365's installer ends without crashing (#114).
+
+Near its end, Office's install service (OfficeClickToRun.exe) asks Windows' package manager to provision three
+helper app packages for all users (PackageManager.ProvisionPackageForAllUsersAsync). Wine's package manager
+had IPackageManager and IPackageManager2 only. The service's code calls the method without checking that the
+interface is there, so it read through a null pointer and crashed; setup.exe then ended with the crashed
+service's status (seen as 5 and as 84) although Office was completely installed.
+
+The package manager now has IPackageManager6. Its methods fail with E_NOTIMPL, like every other method of
+Wine's package manager: no app package is added, staged or provisioned. The service handles that failure and
+goes on; setup.exe ends with status 0.
+
+The interface's types that Wine doesn't declare (PackageVolume, AddPackageByAppInstallerOptions) are passed as
+IInspectable and UINT32; the methods' order and argument counts are Windows'.
+
+Affected: programs that ask the package manager for IPackageManager6 (Microsoft 365's installer). They get an
+error where they got no interface. Not affected: everything else.
+
+Test: WindowsTests/appx.
+
+--- a/include/windows.management.deployment.idl
++++ b/include/windows.management.deployment.idl
+@@ -37,6 +37,7 @@
+     interface IDeploymentResult;
+     interface IPackageManager;
+     interface IPackageManager2;
++    interface IPackageManager6;
+     interface IPackageUserInformation;
+ 
+     runtimeclass DeploymentResult;
+@@ -225,6 +226,39 @@
+                                                                               [out, retval] Windows.Foundation.Collections.IIterable<Windows.ApplicationModel.Package *> **packages);
+         [overload("StageUserDataAsync")]
+         HRESULT StageUserDataAsync([in] HSTRING name, [out, retval] Windows.Foundation.IAsyncOperationWithProgress<Windows.Management.Deployment.DeploymentResult *, Windows.Management.Deployment.DeploymentProgress> **operation);
++    }
++
++    /* Harbor: the types Wine doesn't have (PackageVolume, AddPackageByAppInstallerOptions) are passed as
++     * IInspectable and UINT32; the methods' places and argument counts are Windows'. */
++    [
++        contract(Windows.Foundation.UniversalApiContract, 5.0),
++        exclusiveto(Windows.Management.Deployment.PackageManager),
++        uuid(0847e909-53cd-4e4f-832e-57d180f6e447)
++    ]
++    interface IPackageManager6 : IInspectable
++    {
++        HRESULT ProvisionPackageForAllUsersAsync([in] HSTRING family_name, [out, retval] Windows.Foundation.IAsyncOperationWithProgress<Windows.Management.Deployment.DeploymentResult *, Windows.Management.Deployment.DeploymentProgress> **operation);
++        HRESULT AddPackageByAppInstallerFileAsync([in] Windows.Foundation.Uri *uri, [in] UINT32 options, [in] IInspectable *volume,
++                                                  [out, retval] Windows.Foundation.IAsyncOperationWithProgress<Windows.Management.Deployment.DeploymentResult *, Windows.Management.Deployment.DeploymentProgress> **operation);
++        HRESULT RequestAddPackageByAppInstallerFileAsync([in] Windows.Foundation.Uri *uri, [in] UINT32 options, [in] IInspectable *volume,
++                                                         [out, retval] Windows.Foundation.IAsyncOperationWithProgress<Windows.Management.Deployment.DeploymentResult *, Windows.Management.Deployment.DeploymentProgress> **operation);
++        HRESULT AddPackageToVolumeAndRelatedSetAsync([in] Windows.Foundation.Uri *uri, [in] Windows.Foundation.Collections.IIterable<Windows.Foundation.Uri *> *dependencies,
++                                                     [in] Windows.Management.Deployment.DeploymentOptions options, [in] IInspectable *volume,
++                                                     [in] Windows.Foundation.Collections.IIterable<HSTRING> *optional_names,
++                                                     [in] Windows.Foundation.Collections.IIterable<Windows.Foundation.Uri *> *packages_to_install,
++                                                     [in] Windows.Foundation.Collections.IIterable<Windows.Foundation.Uri *> *related_uris,
++                                                     [out, retval] Windows.Foundation.IAsyncOperationWithProgress<Windows.Management.Deployment.DeploymentResult *, Windows.Management.Deployment.DeploymentProgress> **operation);
++        HRESULT StagePackageToVolumeAndRelatedSetAsync([in] Windows.Foundation.Uri *uri, [in] Windows.Foundation.Collections.IIterable<Windows.Foundation.Uri *> *dependencies,
++                                                       [in] Windows.Management.Deployment.DeploymentOptions options, [in] IInspectable *volume,
++                                                       [in] Windows.Foundation.Collections.IIterable<HSTRING> *optional_names,
++                                                       [in] Windows.Foundation.Collections.IIterable<Windows.Foundation.Uri *> *packages_to_install,
++                                                       [in] Windows.Foundation.Collections.IIterable<Windows.Foundation.Uri *> *related_uris,
++                                                       [out, retval] Windows.Foundation.IAsyncOperationWithProgress<Windows.Management.Deployment.DeploymentResult *, Windows.Management.Deployment.DeploymentProgress> **operation);
++        HRESULT RequestAddPackageAsync([in] Windows.Foundation.Uri *uri, [in] Windows.Foundation.Collections.IIterable<Windows.Foundation.Uri *> *dependencies,
++                                       [in] Windows.Management.Deployment.DeploymentOptions options, [in] IInspectable *volume,
++                                       [in] Windows.Foundation.Collections.IIterable<HSTRING> *optional_names,
++                                       [in] Windows.Foundation.Collections.IIterable<Windows.Foundation.Uri *> *related_uris,
++                                       [out, retval] Windows.Foundation.IAsyncOperationWithProgress<Windows.Management.Deployment.DeploymentResult *, Windows.Management.Deployment.DeploymentProgress> **operation);
+     }
+ 
+     [
+@@ -261,7 +295,7 @@
+         /* [contract(Windows.Foundation.UniversalApiContract, 1.0)] interface Windows.Management.Deployment.IPackageManager3; */
+         /* [contract(Windows.Foundation.UniversalApiContract, 3.0)] interface Windows.Management.Deployment.IPackageManager4; */
+         /* [contract(Windows.Foundation.UniversalApiContract, 4.0)] interface Windows.Management.Deployment.IPackageManager5; */
+-        /* [contract(Windows.Foundation.UniversalApiContract, 5.0)] interface Windows.Management.Deployment.IPackageManager6; */
++        [contract(Windows.Foundation.UniversalApiContract, 5.0)] interface Windows.Management.Deployment.IPackageManager6;
+         /* [contract(Windows.Foundation.UniversalApiContract, 6.0)] interface Windows.Management.Deployment.IPackageManager7; */
+         /* [contract(Windows.Foundation.UniversalApiContract, 7.0)] interface Windows.Management.Deployment.IPackageManager8; */
+         /* [contract(Windows.Foundation.UniversalApiContract, 10.0)] interface Windows.Management.Deployment.IPackageManager9; */
+--- a/dlls/appxdeploymentclient/package.c
++++ b/dlls/appxdeploymentclient/package.c
+@@ -26,6 +26,7 @@
+ {
+     IPackageManager IPackageManager_iface;
+     IPackageManager2 IPackageManager2_iface;
++    IPackageManager6 IPackageManager6_iface;
+     LONG ref;
+ };
+ 
+@@ -53,6 +54,13 @@
+     if (IsEqualGUID( iid, &IID_IPackageManager2 ))
+     {
+         *out = &impl->IPackageManager2_iface;
++        IInspectable_AddRef( *out );
++        return S_OK;
++    }
++
++    if (IsEqualGUID( iid, &IID_IPackageManager6 ))
++    {
++        *out = &impl->IPackageManager6_iface;
+         IInspectable_AddRef( *out );
+         return S_OK;
+     }
+@@ -325,6 +333,81 @@
+     package_manager2_FindPackagesByPackageFamilyNameWithPackageTypes,
+     package_manager2_FindPackagesByUserSecurityIdPackageFamilyNameWithPackageTypes,
+     package_manager2_StageUserDataAsync,
++};
++
++/* Harbor: there are no app packages here. The methods of IPackageManager6 say so with a plain failure, which a
++ * caller can handle; without the interface it has nothing to call. */
++DEFINE_IINSPECTABLE( package_manager6, IPackageManager6, struct package_manager, IPackageManager_iface );
++
++static HRESULT WINAPI package_manager6_ProvisionPackageForAllUsersAsync( IPackageManager6 *iface, HSTRING family_name,
++    IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **operation )
++{
++    FIXME( "iface %p, family_name %s, operation %p stub!\n", iface, debugstr_hstring(family_name), operation );
++    if (operation) *operation = NULL;
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI package_manager6_AddPackageByAppInstallerFileAsync( IPackageManager6 *iface, IUriRuntimeClass *uri, UINT32 options, IInspectable *volume,
++    IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **operation )
++{
++    FIXME( "iface %p, uri %p, options %#x, volume %p, operation %p stub!\n", iface, uri, options, volume, operation );
++    if (operation) *operation = NULL;
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI package_manager6_RequestAddPackageByAppInstallerFileAsync( IPackageManager6 *iface, IUriRuntimeClass *uri, UINT32 options, IInspectable *volume,
++    IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **operation )
++{
++    FIXME( "iface %p, uri %p, options %#x, volume %p, operation %p stub!\n", iface, uri, options, volume, operation );
++    if (operation) *operation = NULL;
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI package_manager6_AddPackageToVolumeAndRelatedSetAsync( IPackageManager6 *iface, IUriRuntimeClass *uri, IIterable_Uri *dependencies,
++    DeploymentOptions options, IInspectable *volume, IIterable_HSTRING *optional_names, IIterable_Uri *packages_to_install,
++    IIterable_Uri *related_uris,
++    IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **operation )
++{
++    FIXME( "iface %p, uri %p, dependencies %p, options %d, volume %p, optional_names %p, packages_to_install %p, related_uris %p, operation %p stub!\n", iface, uri, dependencies, options, volume, optional_names, packages_to_install, related_uris, operation );
++    if (operation) *operation = NULL;
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI package_manager6_StagePackageToVolumeAndRelatedSetAsync( IPackageManager6 *iface, IUriRuntimeClass *uri, IIterable_Uri *dependencies,
++    DeploymentOptions options, IInspectable *volume, IIterable_HSTRING *optional_names, IIterable_Uri *packages_to_install,
++    IIterable_Uri *related_uris,
++    IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **operation )
++{
++    FIXME( "iface %p, uri %p, dependencies %p, options %d, volume %p, optional_names %p, packages_to_install %p, related_uris %p, operation %p stub!\n", iface, uri, dependencies, options, volume, optional_names, packages_to_install, related_uris, operation );
++    if (operation) *operation = NULL;
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI package_manager6_RequestAddPackageAsync( IPackageManager6 *iface, IUriRuntimeClass *uri, IIterable_Uri *dependencies,
++    DeploymentOptions options, IInspectable *volume, IIterable_HSTRING *optional_names, IIterable_Uri *related_uris,
++    IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **operation )
++{
++    FIXME( "iface %p, uri %p, dependencies %p, options %d, volume %p, optional_names %p, related_uris %p, operation %p stub!\n", iface, uri, dependencies, options, volume, optional_names, related_uris, operation );
++    if (operation) *operation = NULL;
++    return E_NOTIMPL;
++}
++
++static const struct IPackageManager6Vtbl package_manager6_vtbl =
++{
++    package_manager6_QueryInterface,
++    package_manager6_AddRef,
++    package_manager6_Release,
++    /* IInspectable methods */
++    package_manager6_GetIids,
++    package_manager6_GetRuntimeClassName,
++    package_manager6_GetTrustLevel,
++    /* IPackageManager6 methods */
++    package_manager6_ProvisionPackageForAllUsersAsync,
++    package_manager6_AddPackageByAppInstallerFileAsync,
++    package_manager6_RequestAddPackageByAppInstallerFileAsync,
++    package_manager6_AddPackageToVolumeAndRelatedSetAsync,
++    package_manager6_StagePackageToVolumeAndRelatedSetAsync,
++    package_manager6_RequestAddPackageAsync,
+ };
+ 
+ struct package_manager_statics
+@@ -406,6 +489,7 @@
+ 
+     impl->IPackageManager_iface.lpVtbl = &package_manager_vtbl;
+     impl->IPackageManager2_iface.lpVtbl = &package_manager2_vtbl;
++    impl->IPackageManager6_iface.lpVtbl = &package_manager6_vtbl;
+     impl->ref = 1;
+ 
+     *instance = (IInspectable *)&impl->IPackageManager_iface;
