@@ -21,6 +21,9 @@ import HarborKit
 //   harbor-cli pilot apply <file> [--installer <path>]   # a new bottle set up by that file (unsigned: for writing pilots)
 //   harbor-cli pilot status <bottle> <file>           # each state step of the pilot: met or unmet
 //   harbor-cli pilot repair <bottle> <file>           # puts the unmet state steps back; the installer doesn't run
+//   harbor-cli gen-pilot-key                        # private key → ~/.config/harbor/pilot-signing.key
+//   harbor-cli sign-pilots <pilots.json>            # writes pilots.json.sig with that key
+//   harbor-cli pilots [--refresh]                   # the verified list of pilots this Mac keeps
 //   harbor-cli gen-runtime-key                      # private key → ~/.config/harbor/runtime-signing.key
 //   harbor-cli sign-manifest <runtime.json>         # writes runtime.json.sig with that key
 //   harbor-cli install-runtime <manifest-url> [--into <dir>]
@@ -42,6 +45,8 @@ func launcher() -> WineLauncher {
 }
 
 let signingKeyFile = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/harbor/runtime-signing.key")
+// A key of its own: who can publish pilots can't publish a runtime with it, and the other way round.
+let pilotKeyFile = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/harbor/pilot-signing.key")
 
 func bottle(_ name: String) -> Bottle {
     guard let found = store.bottle(named: name) else { fail("no bottle named \(name)") }
@@ -206,14 +211,39 @@ case "stop" where args.count == 2:
     let b = bottle(args[1])
     try launcher().shutdown(b)
     if b.isRunning() { fail("\(b.settings.name) is still running") }
-case "gen-runtime-key" where args.count == 1:
-    if FileManager.default.fileExists(atPath: signingKeyFile.path) { fail("\(signingKeyFile.path) already exists") }
-    try FileManager.default.createDirectory(at: signingKeyFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+case "gen-runtime-key" where args.count == 1, "gen-pilot-key" where args.count == 1:
+    let file = args[0] == "gen-pilot-key" ? pilotKeyFile : signingKeyFile
+    if FileManager.default.fileExists(atPath: file.path) { fail("\(file.path) already exists") }
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
     let key = RuntimeSigning.newPrivateKey()
-    guard FileManager.default.createFile(atPath: signingKeyFile.path, contents: Data(key.utf8), attributes: [.posixPermissions: 0o600]) else {
-        fail("couldn't write \(signingKeyFile.path)")
+    guard FileManager.default.createFile(atPath: file.path, contents: Data(key.utf8), attributes: [.posixPermissions: 0o600]) else {
+        fail("couldn't write \(file.path)")
     }
     print(try RuntimeSigning.publicKey(forPrivate: key))
+case "sign-pilots" where args.count == 2:
+    let list = URL(filePath: args[1])
+    let key = try String(contentsOf: pilotKeyFile, encoding: .utf8)
+    let data = try Data(contentsOf: list)
+    // Nothing is signed that the app would then leave out: every pilot keeps the rules, under an id of its own.
+    guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any], object["sequence"] is Int,
+          let entries = object["pilots"] as? [Any] else { fail("not a list of pilots: {\"sequence\": <number>, \"pilots\": […]}") }
+    var ids = Set<String>()
+    for entry in entries {
+        let pilot = try Pilot.decode(try JSONSerialization.data(withJSONObject: entry))
+        if !ids.insert(pilot.id).inserted { fail("two pilots are called \(pilot.id)") }
+    }
+    try Data(try RuntimeSigning.sign(data, privateKey: key).utf8).write(to: list.appendingPathExtension("sig"))
+    print("signed \(list.path) (\(entries.count) pilots)")
+case "pilots" where args.count == 1 || (args.count == 2 && args[1] == "--refresh"):
+    // The list the app keeps, read the way the app reads it. HARBOR_PILOT_LIST_URL: another address to refresh from.
+    let env = ProcessInfo.processInfo.environment
+    let publicKey = try RuntimeSigning.publicKey(
+        env["HARBOR_PILOT_PUBLIC_KEY"]
+            ?? (try String(contentsOf: WineRuntime.checkoutRoot.appending(path: "scripts/pilot-signing.pub"), encoding: .utf8))
+                .trimmingCharacters(in: .whitespacesAndNewlines))
+    let feed = PilotFeed(listURL: env["HARBOR_PILOT_LIST_URL"].flatMap(URL.init(string:)) ?? PilotFeed.defaultListURL, publicKey: publicKey)
+    if args.count == 2 { await feed.refresh(force: true) }
+    for pilot in feed.pilots() { print("\(pilot.id)\t\(pilot.revision)\t\(pilot.name)") }
 case "sign-manifest" where args.count == 2:
     let manifest = URL(filePath: args[1])
     let key = try String(contentsOf: signingKeyFile, encoding: .utf8)
@@ -265,7 +295,7 @@ case "install-runtime" where args.count == 2 || (args.count == 4 && args[2] == "
     FileHandle.standardError.write(Data("\n".utf8))
     print("installed")
 default:
-    fail("usage: list | create <name> [--mac-files] | mac-files <bottle> on|off | open <bottle> <file> | run <bottle> <args…> | run-with <bottle> <layer> <args…> | programs <bottle> | launch <bottle> <name> | add <file> | prepare-template | analyze <file> | add-steam [--store <dir>] | add-epic [--store <dir>] | components <bottle> | install-component <bottle> <id> | pilot check <file> | pilot apply <file> [--installer <path>] | pilot status <bottle> <file> | pilot repair <bottle> <file> | logs <bottle> | stop <bottle> | gen-runtime-key | sign-manifest <file> | install-runtime <url> [--into <dir>] | update-runtime <url> [--into <dir>]")
+    fail("usage: list | create <name> [--mac-files] | mac-files <bottle> on|off | open <bottle> <file> | run <bottle> <args…> | run-with <bottle> <layer> <args…> | programs <bottle> | launch <bottle> <name> | add <file> | prepare-template | analyze <file> | add-steam [--store <dir>] | add-epic [--store <dir>] | components <bottle> | install-component <bottle> <id> | pilot check <file> | pilot apply <file> [--installer <path>] | pilot status <bottle> <file> | pilot repair <bottle> <file> | pilots [--refresh] | gen-pilot-key | sign-pilots <file> | logs <bottle> | stop <bottle> | gen-runtime-key | sign-manifest <file> | install-runtime <url> [--into <dir>] | update-runtime <url> [--into <dir>]")
 }
 } catch {
     // The sentence the app would show (Harbor's own errors describe themselves; the system's have a localized text).

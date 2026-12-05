@@ -128,8 +128,16 @@ on its own (`unmetSteps`) and applies only those that don't hold (`applyState`),
 up and repairs it later. The installer runs once (`runInstaller`): a download is checked against its size and
 SHA-256 before it reaches the bottle. `bottle.json` records the pilot's id and revision (`pilot`, schema 2).
 
-So far pilots are reachable from `harbor-cli pilot check | apply | status | repair` with a file; the signed
-list they will come from, and the app's use of them, are the next children of #106.
+The app only uses pilots from a signed list (`PilotFeed`): `pilots.json`, `{"sequence", "pilots"}`, with an
+Ed25519 signature `pilots.json.sig`, both assets of the release `feed` in the `harbor-pilots` repository. The
+key is the pilot key (`HarborPilotPublicKey` in Info.plist from `scripts/pilot-signing.pub`; private key in
+`~/.config/harbor/pilot-signing.key`, never in a repository or in CI), not the runtime's: who can publish
+pilots can't publish a runtime. The last verified list is kept in `Application Support/Harbor/Pilots` and
+verified again at every read; a list with a smaller `sequence` than the kept one is refused; the server is
+asked at most once an hour. A build without the key uses no pilots.
+
+So far pilots are reachable from `harbor-cli`: `pilot check | apply | status | repair` with a file,
+`sign-pilots` and `pilots`. The app fetches the list but doesn't act on it yet (next children of #106).
 
 ## 8. Process model, signing, distribution
 

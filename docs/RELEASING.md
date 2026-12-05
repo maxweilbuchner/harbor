@@ -8,6 +8,12 @@ the app and the runtime with the "Developer ID Application" certificate, the ins
 "Developer ID Installer" certificate (a separate one: Xcode > Settings > Accounts > Manage Certificates > + ,
 or developer.apple.com > Certificates); notarization uses the `harbor-notary` keychain profile. None of these are in the repository.
 
+A third thing is published without a release of either: the **list of pilots** (per-program setups, in the
+`harbor-pilots` repository). It is signed with a key of its own, `~/.config/harbor/pilot-signing.key`, made
+once with `harbor-cli gen-pilot-key`; the public key it prints goes into `scripts/pilot-signing.pub`, from
+where `scripts/bundle-app.sh` puts it into the app. `harbor-cli sign-pilots pilots.json` signs a list. An app
+built without `scripts/pilot-signing.pub` uses no pilots.
+
 The "Developer ID Application" certificate was renewed on 2026-11-24: the new one **expires 2027-12-24**, the
 previous one on 2027-02-01. What is signed and timestamped before a certificate expires stays valid; nothing new
 can be signed with it afterwards, so renew earlier (an Apple Developer account action; the request file comes

@@ -85,6 +85,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>Free, non-commercial software. See THIRD_PARTY_NOTICES.md.</string>
   <key>HarborRuntimePublicKey</key><string>$(cat scripts/runtime-signing.pub)</string>
+$( [ -f scripts/pilot-signing.pub ] && echo "  <key>HarborPilotPublicKey</key><string>$(cat scripts/pilot-signing.pub)</string>" )
   <key>HarborRuntimeManifestURL</key><string>$RUNTIME_MANIFEST_URL</string>
   <key>SUFeedURL</key><string>$UPDATE_FEED_URL</string>
   <key>SUPublicEDKey</key><string>$(cat scripts/sparkle-public.key)</string>

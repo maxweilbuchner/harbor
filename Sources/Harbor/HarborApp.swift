@@ -179,6 +179,21 @@ final class AppModel {
 
     var canDownloadRuntime: Bool { runtimeInstaller != nil }
 
+    /// Looks for a newer list of pilots, beside whatever else goes on (the feed asks at most once an hour).
+    func refreshPilots() {
+        guard let pilotFeed else { return }
+        Task.detached(priority: .utility) { await pilotFeed.refresh() }
+    }
+
+    /// The list of pilots (per-program setups, #106) and the key it must be signed with (Info.plist; development
+    /// builds may override key and address by environment). nil in a build without the key: no pilots then.
+    let pilotFeed: PilotFeed? = {
+        let env = ProcessInfo.processInfo.environment
+        guard let keyText = debugOverride(env["HARBOR_PILOT_PUBLIC_KEY"]) ?? Bundle.main.infoDictionary?["HarborPilotPublicKey"] as? String,
+              let key = try? RuntimeSigning.publicKey(keyText) else { return nil }
+        return PilotFeed(listURL: debugOverride(env["HARBOR_PILOT_LIST_URL"]).flatMap(URL.init(string:)) ?? PilotFeed.defaultListURL, publicKey: key)
+    }()
+
     func loadRuntimeOffer() async {
         guard let installer = runtimeInstaller, let manifest = try? await installer.fetchManifest() else { return }
         runtimeDownloadSize = installer.pending(in: manifest).reduce(0) { $0 + $1.size }
@@ -1285,6 +1300,7 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.reload()
             model.checkForRuntimeUpdate()
+            model.refreshPilots()
         }
         .confirmationDialog(removalTitle, isPresented: Binding(get: { model.pendingRemoval != nil },
                                                                set: { if !$0 { model.pendingRemoval = nil } }),
