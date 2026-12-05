@@ -62,6 +62,7 @@ Harbor.app (SwiftUI)          Library · Program detail · Add-program flow · S
        Analyze      PE reader (arch, subsystem, imports, version info, icons), installer-type detection
        Launch       WineLauncher, per-bottle supervisor (wineserver lifetime, process tree, logs)
        Recipes      dependency installers (VC++ runtimes, .NET, fonts, DirectX redist…) with hashes
+       Pilots       per-program setup descriptions: format and rules, state steps, installer run (§7)
        MacIntegration  app shims, icons, file associations, harbor:// URL scheme, Dock/Spotlight
        Diagnose     Wine log → known-issue matcher → plain-language explanation + fix action
   harbor-cli          developer CLI over HarborKit (exists)
@@ -108,6 +109,23 @@ Declarative JSON, written by us (not CrossTie, not winetricks code): id, title, 
 SHA-256, install steps (run installer with silent flags / extract / register DLL / registry edits), applicable
 Windows versions. Triggered by Diagnose (e.g. missing `MSVCP140.dll` → "Install Visual C++ 2015–2022") or a
 known-program table. Downloads cached in `Caches/Harbor`.
+
+### Pilots (per-program setup)
+
+A pilot is one JSON file that describes a program's setup as data (format 1, issue #106): the Windows version,
+components (recipes, by id), DLL overrides, registry values and text files its bottle has to hold, how its
+installer runs, and which programs become library entries. `Pilot.decode` refuses a file that breaks one of the
+format's rules (unknown keys, a download without https, SHA-256 and size, registry keys outside
+`HKCU\Software\` and `HKLM\Software\` or for DLL overrides and autostart, paths that leave drive C:); a pilot
+carries no scripts and sets no environment variables.
+
+The Windows version, components, overrides, registry values and files are state steps: `PilotEngine` checks each
+on its own (`unmetSteps`) and applies only those that don't hold (`applyState`), so the same call sets a bottle
+up and repairs it later. The installer runs once (`runInstaller`): a download is checked against its size and
+SHA-256 before it reaches the bottle. `bottle.json` records the pilot's id and revision (`pilot`, schema 2).
+
+So far pilots are reachable from `harbor-cli pilot check | apply | status | repair` with a file; the signed
+list they will come from, and the app's use of them, are the next children of #106.
 
 ## 8. Process model, signing, distribution
 

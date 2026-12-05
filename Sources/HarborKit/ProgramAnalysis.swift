@@ -18,6 +18,7 @@ public struct ProgramAnalysis: Sendable, Equatable {
     public var productName: String?
     public var fileDescription: String?
     public var companyName: String?
+    public var originalFilename: String?
     public var productVersion: String?
     /// Detected installer technology; nil for a program that runs directly.
     public var installer: Installer?
@@ -67,6 +68,7 @@ public struct ProgramAnalysis: Sendable, Equatable {
         result.productName = strings["ProductName"]
         result.fileDescription = strings["FileDescription"]
         result.companyName = strings["CompanyName"]
+        result.originalFilename = strings["OriginalFilename"]
         result.productVersion = strings["ProductVersion"]
         result.iconPNG = pe.largestIconPNG()
         result.installer = detectInstaller(data, pe: pe, file: file, description: result.fileDescription)

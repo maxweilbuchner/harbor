@@ -97,7 +97,7 @@ public struct AddProgram: Sendable {
     }
 
     /// Removes a new bottle that nothing was installed into yet.
-    private func delete(_ bottle: Bottle) {
+    func delete(_ bottle: Bottle) {
         try? launcher.shutdown(bottle)
         try? FileManager.default.removeItem(at: bottle.root)
     }

@@ -24,7 +24,7 @@ public enum WindowsVersion: String, Codable, Sendable, CaseIterable {
 /// Decoding is tolerant: missing keys and unknown enum values fall back to defaults, so files written by newer or
 /// older Harbor versions still load. Bump `currentSchemaVersion` and migrate in `init(from:)` for breaking changes.
 public struct BottleSettings: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion = BottleSettings.currentSchemaVersion
     public var name: String
@@ -36,13 +36,16 @@ public struct BottleSettings: Codable, Sendable, Equatable {
     /// and installers then only find the bottle's own drive C:. For programs that open or save files anywhere on
     /// the Mac (an archiver, an editor).
     public var macFilesAccess = false
+    /// The pilot that set this bottle up, and at which revision; nil for a bottle set up without one. (Schema 2.
+    /// Builds that don't know the key skip it.)
+    public var pilot: PilotRecord?
 
     public init(name: String) {
         self.name = name
     }
 
     enum CodingKeys: String, CodingKey {
-        case schemaVersion, name, windowsVersion, graphics, environment, macFilesAccess
+        case schemaVersion, name, windowsVersion, graphics, environment, macFilesAccess, pilot
     }
 
     public init(from decoder: any Decoder) throws {
@@ -55,6 +58,18 @@ public struct BottleSettings: Codable, Sendable, Equatable {
             .flatMap(GraphicsBackend.init(rawValue:)) ?? .automatic
         environment = (try? c.decodeIfPresent([String: String].self, forKey: .environment)) ?? [:]
         macFilesAccess = (try? c.decodeIfPresent(Bool.self, forKey: .macFilesAccess)) ?? false
+        pilot = try? c.decodeIfPresent(PilotRecord.self, forKey: .pilot)
+    }
+}
+
+/// Which pilot (`Pilot.id`) a bottle was set up by, and the revision of it the bottle's state was last brought to.
+public struct PilotRecord: Codable, Sendable, Equatable {
+    public var id: String
+    public var revision: Int
+
+    public init(id: String, revision: Int) {
+        self.id = id
+        self.revision = revision
     }
 }
 

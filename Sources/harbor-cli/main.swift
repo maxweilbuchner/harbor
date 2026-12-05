@@ -17,6 +17,10 @@ import HarborKit
 //   harbor-cli add-epic [--store <dir>]               # the same for the Epic Games Store
 //   harbor-cli components <bottle>                    # Windows components (Visual C++) and whether installed
 //   harbor-cli install-component <bottle> <id>        # e.g. vcrun2022
+//   harbor-cli pilot check <file>                     # a pilot file against the format's rules (#106)
+//   harbor-cli pilot apply <file> [--installer <path>]   # a new bottle set up by that file (unsigned: for writing pilots)
+//   harbor-cli pilot status <bottle> <file>           # each state step of the pilot: met or unmet
+//   harbor-cli pilot repair <bottle> <file>           # puts the unmet state steps back; the installer doesn't run
 //   harbor-cli gen-runtime-key                      # private key → ~/.config/harbor/runtime-signing.key
 //   harbor-cli sign-manifest <runtime.json>         # writes runtime.json.sig with that key
 //   harbor-cli install-runtime <manifest-url> [--into <dir>]
@@ -139,6 +143,31 @@ case "install-component" where args.count == 3:
     try await launcher().install(recipe, in: b)
     if !recipe.isInstalled(in: b) { fail("\(recipe.name) installed in \(b.settings.name): NOT FOUND (no \(recipe.marker) of Microsoft's)") }
     print("\(recipe.name) installed in \(b.settings.name): verified")
+case "pilot" where args.count == 3 && args[1] == "check":
+    let pilot = try Pilot.decode(try Data(contentsOf: URL(filePath: args[2])))
+    // As the list of pilots keeps them: pilots/<id>.json.
+    if URL(filePath: args[2]).deletingPathExtension().lastPathComponent != pilot.id { fail("the file of pilot \(pilot.id) is named \(pilot.id).json") }
+    print("\(pilot.id) revision \(pilot.revision): valid")
+case "pilot" where args[1...].first == "apply" && (args.count == 3 || (args.count == 5 && args[3] == "--installer")):
+    let pilot = try Pilot.decode(try Data(contentsOf: URL(filePath: args[2])))
+    let flow = AddProgram(store: store, launcher: launcher())
+    let (b, programs) = try await flow.add(pilot, installer: args.count == 5 ? URL(filePath: args[4]) : nil) { step in print("…", step) }
+    for p in programs { print("added \(p.name)\t\(p.windowsPath)\tbottle \(b.settings.name)\t\(b.root.path)") }
+case "pilot" where args.count == 4 && ["status", "repair"].contains(args[1]):
+    // The file, because nothing else holds pilots yet: the signed list (#108) will.
+    var b = bottle(args[2])
+    let pilot = try Pilot.decode(try Data(contentsOf: URL(filePath: args[3])))
+    guard let record = b.settings.pilot else { fail("\(b.settings.name) wasn't set up by a pilot") }
+    if record.id != pilot.id { fail("\(b.settings.name) was set up by \(record.id), not by \(pilot.id)") }
+    let wine = launcher()
+    if args[1] == "repair" {
+        for step in try await wine.applyState(of: pilot, in: &b) { print("restored\t\(step)") }
+        b.settings.pilot = PilotRecord(id: pilot.id, revision: pilot.revision)
+        try b.save()
+    }
+    let unmet = try await wine.unmetSteps(of: pilot, in: b)
+    for step in pilot.steps { print("\(unmet.contains(step) ? "unmet" : "met")\t\(step)") }
+    if !unmet.isEmpty { exit(2) }
 // The condition is repeated: a `where` after several patterns applies to the last one only.
 case "add-steam" where args.count == 1 || (args.count == 3 && args[1] == "--store"),
      "add-epic" where args.count == 1 || (args.count == 3 && args[1] == "--store"):
@@ -234,7 +263,7 @@ case "install-runtime" where args.count == 2 || (args.count == 4 && args[2] == "
     FileHandle.standardError.write(Data("\n".utf8))
     print("installed")
 default:
-    fail("usage: list | create <name> [--mac-files] | mac-files <bottle> on|off | open <bottle> <file> | run <bottle> <args…> | run-with <bottle> <layer> <args…> | programs <bottle> | launch <bottle> <name> | add <file> | prepare-template | analyze <file> | add-steam [--store <dir>] | add-epic [--store <dir>] | components <bottle> | install-component <bottle> <id> | logs <bottle> | stop <bottle> | gen-runtime-key | sign-manifest <file> | install-runtime <url> [--into <dir>] | update-runtime <url> [--into <dir>]")
+    fail("usage: list | create <name> [--mac-files] | mac-files <bottle> on|off | open <bottle> <file> | run <bottle> <args…> | run-with <bottle> <layer> <args…> | programs <bottle> | launch <bottle> <name> | add <file> | prepare-template | analyze <file> | add-steam [--store <dir>] | add-epic [--store <dir>] | components <bottle> | install-component <bottle> <id> | pilot check <file> | pilot apply <file> [--installer <path>] | pilot status <bottle> <file> | pilot repair <bottle> <file> | logs <bottle> | stop <bottle> | gen-runtime-key | sign-manifest <file> | install-runtime <url> [--into <dir>] | update-runtime <url> [--into <dir>]")
 }
 } catch {
     // The sentence the app would show (Harbor's own errors describe themselves; the system's have a localized text).
