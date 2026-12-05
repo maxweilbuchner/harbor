@@ -193,9 +193,11 @@ extension WineLauncher {
             guard codes.contains(status) else {
                 throw PilotError.installerFailed(command: arguments.joined(separator: " "), status: status)
             }
+            // Bootstrappers start the real setup and exit at once (as in `AddProgram.install`). After each
+            // command, not only the last: the next one would start while Windows is still shutting down from
+            // this one, and no service can be started then (#115).
+            try await waitForShutdown(bottle)
         }
-        // Bootstrappers start the real setup and exit at once (as in `AddProgram.install`).
-        try await waitForShutdown(bottle)
         bottle.clearImports()
         for check in pilot.verify {
             guard let file = bottle.unixPath(forWindowsPath: Pilot.windowsPath(check.file)),

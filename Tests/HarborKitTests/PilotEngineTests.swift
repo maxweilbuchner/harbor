@@ -45,7 +45,8 @@ import Testing
         ;;
         esac
         """#
-        for (name, script) in [("wine", wine), ("wineserver", "#!/bin/sh\nexit 0\n")] {
+        let wineserver = "#!/bin/sh\nprintf '(wineserver %s)\\n' \"$*\" >> '\(base.path)/calls.txt'\n"
+        for (name, script) in [("wine", wine), ("wineserver", wineserver)] {
             try script.write(to: bin.appending(path: name), atomically: true, encoding: .utf8)
             try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appending(path: name).path)
         }
@@ -76,8 +77,10 @@ import Testing
         return url
     }
 
-    func calls(in base: URL) -> [String] {
+    /// The starts of Wine; `withServer`: those of the wineserver too ("(wineserver -w)" is a wait for shutdown).
+    func calls(in base: URL, withServer: Bool = false) -> [String] {
         ((try? String(contentsOf: base.appending(path: "calls.txt"), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+            .filter { withServer || !$0.hasPrefix("(wineserver ") }
     }
 
     func sha256(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
@@ -152,7 +155,9 @@ import Testing
 
     // protects=a verified download lands at saveAs and the pilot's commands run in order with {installer}
     // replaced by its Windows path; an exit status counts as success only when the pilot lists it (3010 arrives
-    // as its low byte, 194); fails_when=the command line differs, or a status the pilot doesn't list passes;
+    // as its low byte, 194), each in a Windows session of its own: the shutdown is waited for after every
+    // command (#115); fails_when=the command line differs, a status the pilot doesn't list passes, or the
+    // second command starts without the wait;
     // no_claim=a file: address stands in for https; the script stands in for the installer.
     @Test func aDownloadedInstallerRunsByThePilotsCommandsAndCodes() async throws {
         let f = try fixture(installer: #"mkdir -p "$C/Program Files/Fixture"; cp "$APP" "$C/Program Files/Fixture/App.exe"; exit 194"#)
@@ -168,6 +173,8 @@ import Testing
         try await f.flow.launcher.runInstaller(of: pilot, in: bottle, dropped: nil, cache: f.base.appending(path: "cache"))
         #expect(try Data(contentsOf: bottle.driveC.appending(path: "odt/setup.exe")) == bytes)
         #expect(calls(in: f.base) == [#"C:\odt\setup.exe /configure C:\odt\fixture.xml"#, #"msiexec /i C:\odt\setup.exe"#])
+        #expect(calls(in: f.base, withServer: true) == [#"C:\odt\setup.exe /configure C:\odt\fixture.xml"#, "(wineserver -w)",
+                                                        #"msiexec /i C:\odt\setup.exe"#, "(wineserver -w)"])
         pilot.installer?.successCodes = nil
         await #expect(throws: PilotError.installerFailed(command: #"C:\odt\setup.exe /configure C:\odt\fixture.xml"#, status: 194)) {
             try await f.flow.launcher.runInstaller(of: pilot, in: bottle, dropped: nil, cache: f.base.appending(path: "cache"))

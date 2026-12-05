@@ -126,7 +126,8 @@ carries no scripts and sets no environment variables.
 The Windows version, components, overrides, registry values and files are state steps: `PilotEngine` checks each
 on its own (`unmetSteps`) and applies only those that don't hold (`applyState`), so the same call sets a bottle
 up and repairs it later. The installer runs once (`runInstaller`): a download is checked against its size and
-SHA-256 before it reaches the bottle. `bottle.json` records the pilot's id and revision (`pilot`, schema 2).
+SHA-256 before it reaches the bottle, and each of its commands runs in a Windows session of its own (the
+shutdown is waited for after every command: one started into an ending session can't start a service). `bottle.json` records the pilot's id and revision (`pilot`, schema 2).
 
 The app only uses pilots from a signed list (`PilotFeed`): `pilots.json`, `{"sequence", "pilots"}`, with an
 Ed25519 signature `pilots.json.sig`, both assets of the release `feed` in the `harbor-pilots` repository. The
