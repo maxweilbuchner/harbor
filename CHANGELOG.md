@@ -4,6 +4,7 @@ What changed in each Harbor release, newest first. The website's changelog page 
 
 ## Unreleased
 
+- With Windows support 26.3.0 (12), which installs itself: Microsoft 365's own installer installs Excel completely and finishes without an error. Harbor keeps the licence files the installer brings, separately for each Windows environment, and activates nothing itself: Excel starts as "Unlicensed Product" until you sign in with a Microsoft account that has a Microsoft 365 subscription.
 - MSXML 6 is a new Windows component (Install Windows Component in a program's menu): Microsoft's own XML library, downloaded from Microsoft, for programs that go wrong with Harbor's built-in one.
 
 ## 0.1.9 (2026-12-04)
