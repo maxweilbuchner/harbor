@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import Harbor
@@ -543,5 +544,135 @@ import Testing
         try await f.wait(for: "the start") { f.calls().count == 1 }
         #expect(f.registryCalls().isEmpty)
         #expect(try Bottle.load(from: bottle.root).settings.pilot?.revision == 1)
+    }
+
+    // MARK: Pilots in the add flow (#109)
+
+    /// What the installer of the tests below leaves: the program the pilot above wants, and another.
+    static let installsThing = #"cp "$APP" "$C/Games/Thing.exe"; cp "$APP" "$C/Games/Extra.exe""#
+    static let makesGames = #"mkdir -p "$C/Games"; "#
+
+    /// The pilot above, knowing the fixture's installer (its product is "Fixture App"), with `more` keys.
+    func knowingPilot(_ more: [String: Any] = [:]) -> [String: Any] {
+        pilot(revision: 1).merging(["match": [["productName": "Fixture App"]]]) { $1 }.merging(more) { $1 }
+    }
+
+    /// The pilot above with an installer of its own, which is in the fixture's downloads already (no test
+    /// reaches the address).
+    func listedPilot(_ f: AppModelFixture, _ more: [String: Any] = [:]) throws -> [String: Any] {
+        let bytes = Data("the installer".utf8), sha = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        try fm.createDirectory(at: f.base.appending(path: "downloads"), withIntermediateDirectories: true)
+        try bytes.write(to: f.base.appending(path: "downloads/\(sha)-thing-setup.exe"))
+        let download: [String: Any] = ["url": "https://example.invalid/thing-setup.exe", "sha256": sha, "size": bytes.count, "saveAs": "Setup/thing-setup.exe"]
+        return pilot(revision: 1).merging(["listed": true, "installer": ["download": download]]) { $1 }.merging(more) { $1 }
+    }
+
+    // protects=a dropped installer whose pilot has a note turns the sheet into the question before a bottle
+    // exists or Wine has started; Cancel leaves no bottle, nothing in the Trash and no line; Set Up gives one
+    // bottle with the pilot's main program as its only entry and the pilot's record;
+    // fails_when=something is made before the answer, Cancel leaves a bottle, or the general way runs (both
+    // programs the installer left would be entries); no_claim=the fixture's script stands in for Wine and the
+    // installer, a signed file for the list; the sheet's look is the screenshot's.
+    @Test(.timeLimit(.minutes(1))) func aPilotsNoteIsAskedBeforeAnythingIsMade() async throws {
+        let f = try AppModelFixture(start: Self.makesGames + Self.installsThing)
+        defer { f.cleanUp() }
+        let model = f.model(pilots: try await f.pilotFeed([knowingPilot(["matchNote": "Sign in when Thing asks."])]))
+        let setup = try f.installer()
+        let question = AppModel.AddState.Phase.confirm(name: "Thing", note: "Sign in when Thing asks.")
+        let first = Task { await model.add(setup) }
+        try await f.wait(for: "the question") { model.addState?.phase == question }
+        #expect(f.store.list().isEmpty && f.calls().isEmpty)
+        model.cancelAdd()
+        await first.value
+        #expect(model.addState == nil && model.status == nil)
+        #expect(f.store.list().isEmpty && f.trashed().isEmpty && f.calls().isEmpty)
+
+        let second = Task { await model.add(setup) }
+        try await f.wait(for: "the question again") { model.addState?.phase == question }
+        model.answerPilot(setUp: true)
+        await second.value
+        #expect(model.addState == nil && model.status == "Added Thing")
+        #expect(model.library.map(\.program.windowsPath) == [#"C:\Games\Thing.exe"#])
+        #expect(f.store.list().map(\.settings.pilot) == [PilotRecord(id: "thing", revision: 1)] && f.calls().count == 1)
+    }
+
+    // protects=with a list whose pilots don't know the dropped installer, the add goes the general way:
+    // the product's name, every program the installer left, no question and no record of a pilot;
+    // fails_when=having a list changes what an unknown file becomes; no_claim=as above.
+    @Test(.timeLimit(.minutes(1))) func aFileNoPilotKnowsIsAddedAsBeforeWithAList() async throws {
+        let f = try AppModelFixture(start: Self.makesGames + Self.installsThing)
+        defer { f.cleanUp() }
+        let other = pilot(revision: 1).merging(["match": [["productName": "Something Else"]], "matchNote": "Never asked."]) { $1 }
+        let model = f.model(pilots: try await f.pilotFeed([other]))
+        await model.add(try f.installer())
+        #expect(model.addState == nil && model.status == "Added 2 programs")
+        #expect(f.store.list().map(\.settings.name) == ["Fixture App"] && f.store.list().map(\.settings.pilot) == [nil])
+    }
+
+    // protects=a pilot with its own installer is in the menu's list and, chosen, sets the program up with no
+    // file from the user: its installer is started from where the pilot saves it; chosen again, it opens what
+    // is there instead of a second copy; fails_when=the item is missing, a file is asked for, or a second
+    // bottle is made; no_claim=the installer is in the downloads folder beforehand, so no download happens;
+    // the menu's own look is the screenshot's.
+    @Test(.timeLimit(.minutes(1))) func aListedPilotIsOfferedAndSetsUpWithoutAFile() async throws {
+        let f = try AppModelFixture(start: Self.makesGames + Self.installsThing)
+        defer { f.cleanUp() }
+        let other = knowingPilot(["id": "zeta", "name": "Zeta"])
+        let model = f.model(pilots: try await f.pilotFeed([other, try listedPilot(f)]))
+        #expect(model.listedPilots.map(\.name) == ["Thing"])
+        await model.add(model.listedPilots[0])
+        #expect(model.addState == nil && model.status == "Added Thing")
+        #expect(f.calls() == [#"C:\Setup\thing-setup.exe"#])
+        #expect(model.library.map(\.program.windowsPath) == [#"C:\Games\Thing.exe"#])
+        #expect(f.store.list().map(\.settings.pilot) == [PilotRecord(id: "thing", revision: 1)])
+
+        await model.add(model.listedPilots[0])
+        try await f.wait(for: "the start") { f.calls().count == 2 }
+        #expect(f.store.list().count == 1 && model.addState == nil)
+    }
+
+    // protects=without a list, and with a list whose pilots bring no installer, the menu offers no program
+    // beyond its fixed items; several listed ones come by name; fails_when=a pilot that needs the user's file
+    // gets an item, or the order follows the list; no_claim=the three fixed items are the view's own, seen in
+    // the screenshot.
+    @Test(.timeLimit(.minutes(1))) func onlyPilotsWithTheirOwnInstallerAreOffered() async throws {
+        let f = try AppModelFixture()
+        defer { f.cleanUp() }
+        #expect(f.model().listedPilots.isEmpty)
+        #expect(f.model(pilots: try await f.pilotFeed([knowingPilot()])).listedPilots.isEmpty)
+        let list = [try listedPilot(f, ["id": "word", "name": "word"]), knowingPilot(), try listedPilot(f, ["id": "excel", "name": "Excel"])]
+        #expect(f.model(pilots: try await f.pilotFeed(list, sequence: 2)).listedPilots.map(\.name) == ["Excel", "word"])
+    }
+
+    // protects=a pilot that needs newer Windows support than is installed is still offered, and choosing it,
+    // or dropping the file it knows, ends with the sentence that says so and makes nothing;
+    // fails_when=the pilot is applied all the same, the item is hidden, or the file goes the general way;
+    // no_claim=the fixture has no recorded Windows support, which is older than any; a newer Harbor
+    // (requires.appBuild) is AddProgramInstallTests'.
+    @Test(.timeLimit(.minutes(1))) func aPilotThatNeedsNewerWindowsSupportSaysSoAndMakesNothing() async throws {
+        let f = try AppModelFixture(start: Self.makesGames + Self.installsThing)
+        defer { f.cleanUp() }
+        let needs: [String: Any] = ["requires": ["runtime": 99], "match": [["productName": "Fixture App"]]]
+        let model = f.model(pilots: try await f.pilotFeed([try listedPilot(f, needs)]))
+        let sentence = AppModel.AddState.Phase.failed("Thing needs newer Windows support. Check for updates in Settings.")
+        #expect(model.listedPilots.count == 1)
+        await model.add(model.listedPilots[0])
+        #expect(model.addState?.phase == sentence && model.addState?.fileName == "Thing")
+        model.addState = nil
+        await model.add(try f.installer())
+        #expect(model.addState?.phase == sentence)
+        #expect(f.store.list().isEmpty && f.trashed().isEmpty && f.calls().isEmpty)
+    }
+
+    // protects=when the installer leaves out the file a pilot promises, the sheet says which file is missing
+    // and the library gets nothing (the bottle is in the Trash); fails_when=the half-set-up program is listed,
+    // or the add ends without a word; no_claim=the script's installer stands in for one that fails quietly.
+    @Test(.timeLimit(.minutes(1))) func aPilotWhoseInstallerLeavesOutThePromisedFileAddsNothing() async throws {
+        let f = try AppModelFixture(start: Self.makesGames + #"cp "$APP" "$C/Games/Extra.exe""#)
+        defer { f.cleanUp() }
+        let model = f.model(pilots: try await f.pilotFeed([knowingPilot()]))
+        await model.add(try f.installer())
+        #expect(model.addState?.phase == .failed("The installer finished, but Games/Thing.exe is missing."))
+        #expect(model.library.isEmpty && f.store.list().isEmpty && f.trashed().count == 1)
     }
 }

@@ -11,10 +11,13 @@
 "%@ Is Already Installed" = "%@ Is Already Installed";
 "%@ is missing a file it needs (%@). It usually comes with the program’s installer: try installing the program again with its full installer." = "%@ is missing a file it needs (%@). It usually comes with the program’s installer: try installing the program again with its full installer.";
 "%@ is running and will be quit. %@" = "%@ is running and will be quit. %@";
+"%@ leads out of drive C:." = "%@ leads out of drive C:.";
+"%@ needs a newer Harbor. Check for updates in Settings." = "%@ needs a newer Harbor. Check for updates in Settings.";
 "%@ needs Microsoft %@, which isn’t installed for it yet (%@ is missing)." = "%@ needs Microsoft %@, which isn’t installed for it yet (%@ is missing).";
 "%@ needs newer Windows support than is published yet. Try again later." = "%@ needs newer Windows support than is published yet. Try again later.";
 "%@ needs newer Windows support, but the newest didn’t start on this Mac. Harbor tries the next one published." = "%@ needs newer Windows support, but the newest didn’t start on this Mac. Harbor tries the next one published.";
 "%@ needs newer Windows support, which needs a newer Harbor. Choose Harbor > Check for Updates…" = "%@ needs newer Windows support, which needs a newer Harbor. Choose Harbor > Check for Updates…";
+"%@ needs newer Windows support. Check for updates in Settings." = "%@ needs newer Windows support. Check for updates in Settings.";
 "%@ quit unexpectedly (%@)" = "%@ quit unexpectedly (%@)";
 "%@ uses %@ anti-cheat, which only runs on Windows itself. Games that need it can’t run in Harbor." = "%@ uses %@ anti-cheat, which only runs on Windows itself. Games that need it can’t run in Harbor.";
 "%@ was stopped unexpectedly" = "%@ was stopped unexpectedly";
@@ -24,6 +27,7 @@
 "A newer version needs a newer Harbor. Update Harbor first." = "A newer version needs a newer Harbor. Update Harbor first.";
 "A program that is open stays signed in until you quit it." = "A program that is open stays signed in until you quit it.";
 "A Windows setup step ended with an error (status %@)." = "A Windows setup step ended with an error (status %@).";
+"Add %@" = "Add %@";
 "Add a Windows program or installer" = "Add a Windows program or installer";
 "Add Epic Games Store" = "Add Epic Games Store";
 "Add one program at a time." = "Add one program at a time.";
@@ -60,8 +64,8 @@
 "Couldn’t send the report. %@" = "Couldn’t send the report. %@";
 "Couldn’t update. %@" = "Couldn’t update. %@";
 "Cut" = "Cut";
-"D3DMetal (Games)" = "D3DMetal (Games)";
 "D3DMetal (games)" = "D3DMetal (games)";
+"D3DMetal (Games)" = "D3DMetal (Games)";
 "Dismiss" = "Dismiss";
 "Done" = "Done";
 "Don’t add %@" = "Don’t add %@";
@@ -87,6 +91,7 @@
 "For %@. Microsoft’s installer runs in the background; this can take a few minutes." = "For %@. Microsoft’s installer runs in the background; this can take a few minutes.";
 "Found %@, installed earlier." = "Found %@, installed earlier.";
 "Found %lld programs installed earlier." = "Found %lld programs installed earlier.";
+"Getting its installer." = "Getting its installer.";
 "Getting the installer from %@." = "Getting the installer from %@.";
 "Graphics" = "Graphics";
 "Harbor" = "Harbor";
@@ -156,6 +161,8 @@
 "Select All" = "Select All";
 "Send to Harbor" = "Send to Harbor";
 "Sent next" = "Sent next";
+"Set Up" = "Set Up";
+"Set Up %@?" = "Set Up %@?";
 "Setting up a separate Windows environment for your games." = "Setting up a separate Windows environment for your games.";
 "Share" = "Share";
 "Share anonymous statistics" = "Share anonymous statistics";
@@ -175,6 +182,10 @@
 "The %@ installer finished, but Harbor couldn’t find what it installed." = "The %@ installer finished, but Harbor couldn’t find what it installed.";
 "The download didn’t finish: %@" = "The download didn’t finish: %@";
 "The download of %@ didn’t match Microsoft’s published file. Nothing was installed." = "The download of %@ didn’t match Microsoft’s published file. Nothing was installed.";
+"The download of %@ isn’t the file Harbor expects there. Nothing was installed." = "The download of %@ isn’t the file Harbor expects there. Nothing was installed.";
+"The installer ended with an error (%d): %@" = "The installer ended with an error (%d): %@";
+"The installer finished, but %@ is missing." = "The installer finished, but %@ is missing.";
+"The installer runs in the background. This can take a while." = "The installer runs in the background. This can take a while.";
 "The newest version didn’t start on this Mac, so this one was kept. Harbor tries the next one published." = "The newest version didn’t start on this Mac, so this one was kept. Harbor tries the next one published.";
 "The runtime list has no usable address for %@." = "The runtime list has no usable address for %@.";
 "The runtime list is older than the installed Windows support." = "The runtime list is older than the installed Windows support.";
@@ -194,6 +205,7 @@
 "This folder holds more than one program’s files. Drop the program itself." = "This folder holds more than one program’s files. Drop the program itself.";
 "This happens once after Harbor updates its Windows support. It takes about half a minute." = "This happens once after Harbor updates its Windows support. It takes about half a minute.";
 "This is too long for a link, so the browser gets a shortened text. Open in Browser also copies all of it: paste it over the text there." = "This is too long for a link, so the browser gets a shortened text. Open in Browser also copies all of it: paste it over the text there.";
+"This program needs it. Microsoft’s installer runs in the background; this can take a few minutes." = "This program needs it. Microsoft’s installer runs in the background; this can take a few minutes.";
 "This takes a minute or two." = "This takes a minute or two.";
 "This takes about half a minute the first time." = "This takes about half a minute the first time.";
 "This Windows support needs a newer Harbor (build %@)." = "This Windows support needs a newer Harbor (build %@).";
@@ -209,8 +221,8 @@
 "Updating Windows for %@…" = "Updating Windows for %@…";
 "Updating Windows support first. Start %@ again when that’s done." = "Updating Windows support first. Start %@ again when that’s done.";
 "Version %@" = "Version %@";
-"What Harbor sends" = "What Harbor sends";
 "What Harbor Sends" = "What Harbor Sends";
+"What Harbor sends" = "What Harbor sends";
 "What went wrong, in a few words" = "What went wrong, in a few words";
 "Windows Program" = "Windows Program";
 "Windows programs run through Apple’s Rosetta translation. It’s a free, one-time install from Apple." = "Windows programs run through Apple’s Rosetta translation. It’s a free, one-time install from Apple.";

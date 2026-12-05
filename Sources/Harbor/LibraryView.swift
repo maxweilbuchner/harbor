@@ -83,6 +83,10 @@ struct LibraryView: View {
                     Button("Add Program…") { choosingFile = true }
                     Button("Add Steam") { Task { await model.addStore(.steam) } }
                     Button("Add Epic Games Store") { Task { await model.addStore(.epic) } }
+                    // Programs Harbor fetches and sets up by itself (pilots with their own installer, #109).
+                    ForEach(model.listedPilots, id: \.id) { pilot in
+                        Button("Add \(pilot.name)") { Task { await model.add(pilot) } }
+                    }
                 } primaryAction: {
                     choosingFile = true
                 }
@@ -113,7 +117,11 @@ struct LibraryView: View {
                     .allowsHitTesting(false)
             }
         }
-        .sheet(item: Binding(get: { model.addState }, set: { model.addState = $0 })) { state in
+        .sheet(item: Binding(get: { model.addState }, set: {
+            // A sheet taken away some other way than by its buttons leaves no add waiting for its answer.
+            if $0 == nil { model.answerPilot(setUp: false) }
+            model.addState = $0
+        })) { state in
             AddProgressSheet(state: state)
         }
     }
@@ -339,7 +347,7 @@ struct AddProgressSheet: View {
                 // Every state that waits for something that may never come has a way out. Finding the programs
                 // is Harbor's own, short work.
                 switch step {
-                case .analyzing, .preparingWindows:
+                case .analyzing, .preparingWindows, .installingComponent, .downloading, .installing:
                     cancelButton.help("Don’t add this program")
                 case .runningInstaller:
                     HStack {
@@ -360,6 +368,14 @@ struct AddProgressSheet: View {
                 Text("For \(program). Microsoft’s installer runs in the background; this can take a few minutes.")
                     .foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Button("Stop") { model.stopAdd() }.help("End the installer. This also quits \(program) if it is running.")
+            case .confirm(let name, let note):
+                Text("Set Up \(name)?").font(.headline)
+                Text(note).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    cancelButton.help("Don’t add \(name)")
+                    Button("Set Up") { model.answerPilot(setUp: true) }.keyboardShortcut(.defaultAction)
+                }
             case .updating:
                 ProgressView().controlSize(.large)
                 Text("Updating Windows for \(state.fileName)…").font(.headline)
@@ -404,6 +420,8 @@ struct AddProgressSheet: View {
         case .preparingWindows(let name): String(localized: "Preparing Windows for \(name)…")
         case .runningInstaller(let name): String(localized: "Installing \(name)")
         case .findingPrograms: String(localized: "Finding Programs…")
+        case .installingComponent(let name), .installing(let name): String(localized: "Installing \(name)…")
+        case .downloading(let name): String(localized: "Downloading \(name)…")
         }
     }
 
@@ -413,6 +431,9 @@ struct AddProgressSheet: View {
         case .preparingWindows: String(localized: "This takes about half a minute the first time.")
         case .runningInstaller: String(localized: "Finish the installer’s window to continue. If it starts the program at the end, quit the program too. If nothing happens after that, click Stop.")
         case .findingPrograms: String(localized: "Looking for what the installer added.")
+        case .installingComponent: String(localized: "This program needs it. Microsoft’s installer runs in the background; this can take a few minutes.")
+        case .downloading: String(localized: "Getting its installer.")
+        case .installing: String(localized: "The installer runs in the background. This can take a while.")
         }
     }
 }

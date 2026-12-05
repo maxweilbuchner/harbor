@@ -326,8 +326,9 @@ public struct Pilot: Codable, Sendable, Equatable {
     }
 }
 
-/// Why a pilot is refused or couldn't be applied. For whoever writes pilots (`harbor-cli pilot check`), so in
-/// the format's own words and with the rule's number from #106.
+/// Why a pilot is refused or couldn't be applied. A refusal is for whoever writes pilots (`harbor-cli pilot
+/// check`), so in the format's own words and with the rule's number from #106. What can go wrong while a valid
+/// pilot is applied is for the user, and in their language.
 public enum PilotError: Error, CustomStringConvertible, Equatable {
     case malformed(String)
     case unsupportedFormat(Int)
@@ -362,11 +363,11 @@ public enum PilotError: Error, CustomStringConvertible, Equatable {
         case .commandRefused(let what): "Rule 6 (commands start the installer): \"\(what)\" is not {installer}, msiexec or a program on drive C: outside C:\\windows, or it is a path outside the drives."
         case .listedWithoutDownload: "Rule 7 (listed needs installer.download): \"listed\" is true without a download."
         case .invalid(let field, let value, let why): "\(field) \"\(value)\": \(why)."
-        case .downloadMismatch(let url): "The download of \(url) isn't the file the pilot names (size or SHA-256 differ). Nothing was installed."
+        case .downloadMismatch(let url): String(localized: "The download of \(url) isn’t the file Harbor expects there. Nothing was installed.", bundle: Strings.bundle)
         case .noInstaller: "This pilot downloads no installer; give it one."
-        case .installerFailed(let command, let status): "\(command) ended with status \(status)."
-        case .verifyFailed(let path): "The installer finished, but \(path) is missing."
-        case .outsideDriveC(let path): "\(path) leads out of drive C:."
+        case .installerFailed(let command, let status): String(localized: "The installer ended with an error (\(status)): \(command)", bundle: Strings.bundle)
+        case .verifyFailed(let path): String(localized: "The installer finished, but \(path) is missing.", bundle: Strings.bundle)
+        case .outsideDriveC(let path): String(localized: "\(path) leads out of drive C:.", bundle: Strings.bundle)
         }
     }
 }

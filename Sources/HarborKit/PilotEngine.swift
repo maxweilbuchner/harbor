@@ -90,7 +90,8 @@ extension WineLauncher {
     /// A changed Windows version is saved in the bottle's settings too, hence `inout`.
     @discardableResult
     public func applyState(of pilot: Pilot, in bottle: inout Bottle,
-                           cache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "Harbor/Recipes")) async throws -> [Pilot.Step] {
+                           cache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "Harbor/Recipes"),
+                           progress: @Sendable (AddProgram.Step) -> Void = { _ in }) async throws -> [Pilot.Step] {
         let unmet = try await unmetSteps(of: pilot, in: bottle)
         guard !unmet.isEmpty else { return [] }
         // One log for all of it: a log per setting would push the programs' own out of the 20 a bottle keeps.
@@ -109,6 +110,7 @@ extension WineLauncher {
                 try await reg(["add", #"HKCU\Software\Wine"#, "/v", "Version", "/d", version, "/f"])
             case .component(let id):
                 guard let recipe = Recipe.named(id) else { throw PilotError.unknownComponent(id) }
+                progress(.installingComponent(name: recipe.name))
                 try await install(recipe, in: bottle, cache: cache)
             case .override(let dll, let word):
                 try await reg(["add", Self.overridesKey, "/v", dll, "/d", Pilot.overrideData[word] ?? word, "/f"])
@@ -152,11 +154,15 @@ extension WineLauncher {
     /// (fetched into `cache`, checked against its size and SHA-256 before a byte of it reaches the bottle), or
     /// else `dropped`, the file the user gave. Throws when a command ends with a status the pilot doesn't count
     /// as success, or when a file it promises (`verify`) is missing afterwards.
-    public func runInstaller(of pilot: Pilot, in bottle: Bottle, dropped: URL?,
-                             cache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "Harbor/Recipes")) async throws {
+    public func runInstaller(of pilot: Pilot, in bottle: Bottle, dropped: URL?, mediaRoot: URL? = nil,
+                             cache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "Harbor/Recipes"),
+                             progress: @Sendable (AddProgram.Step) -> Void = { _ in }) async throws {
         let installer: String
         var commands = pilot.installer?.run
+        // Commands of the pilot's own run without a window to finish; an installer merely opened shows its own.
+        let running: AddProgram.Step = commands == nil ? .runningInstaller(name: pilot.name) : .installing(name: pilot.name)
         if let download = pilot.installer?.download {
+            progress(.downloading(name: pilot.name))
             let file = try await Self.fetch(download, into: cache)
             let target = try bottle.location(belowDriveC: download.saveAs)
             try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -165,12 +171,14 @@ extension WineLauncher {
             installer = Pilot.windowsPath(download.saveAs)
             commands = commands ?? [["{installer}"]]
         } else if let dropped {
-            let local = try bottle.importForRunning(dropped, withFolder: true)
+            // `mediaRoot`: the folder the user dropped, if the installer was found in it; it gets all of it.
+            let local = try bottle.importForRunning(dropped, withFolder: true, mediaRoot: mediaRoot)
             installer = bottle.windowsPath(for: local) ?? local.path
             commands = commands ?? [Self.arguments(toOpen: local, windowsPath: bottle.windowsPath(for: local))]
         } else {
             throw PilotError.noInstaller
         }
+        progress(running)
         let codes = (pilot.installer?.successCodes ?? [0]).flatMap { [Int32(truncatingIfNeeded: $0), Int32($0 & 0xff)] }
         for command in commands ?? [] {
             try Task.checkCancellation()
@@ -237,11 +245,12 @@ extension AddProgram {
     /// Sets up a new bottle the way `pilot` describes: its state, then its installer (`dropped` when the pilot
     /// downloads none), then its main programs as the library entries. Returns the bottle and those programs.
     /// A failure keeps nothing: the bottle is removed, or goes to the Trash once the installer was reached.
-    public func add(_ pilot: Pilot, installer dropped: URL? = nil,
-                    cache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "Harbor/Recipes"),
+    public func add(_ pilot: Pilot, installer dropped: URL? = nil, mediaRoot: URL? = nil, cache: URL? = nil,
                     progress: @Sendable (Step) -> Void = { _ in },
                     created: @Sendable (Bottle) -> Void = { _ in }) async throws -> (Bottle, [Program]) {
         try pilot.validate()
+        if let failure = unmetRequirement(of: pilot) { throw failure }
+        let cache = cache ?? downloads
         if pilot.installer?.download == nil, dropped == nil { throw PilotError.noInstaller }
         progress(.preparingWindows(name: pilot.name))
         let (launcher, template) = (self.launcher, self.template)
@@ -253,16 +262,15 @@ extension AddProgram {
             try await launcher.initialize($0, template: template)
         }
         do {
-            try await launcher.applyState(of: pilot, in: &bottle, cache: cache)
+            try await launcher.applyState(of: pilot, in: &bottle, cache: cache, progress: progress)
             try Task.checkCancellation()
         } catch {
             delete(bottle)
             throw error
         }
-        progress(.runningInstaller(name: pilot.name))
         let programs: [Program]
         do {
-            try await launcher.runInstaller(of: pilot, in: bottle, dropped: dropped, cache: cache)
+            try await launcher.runInstaller(of: pilot, in: bottle, dropped: dropped, mediaRoot: mediaRoot, cache: cache, progress: progress)
             try Task.checkCancellation()
             progress(.findingPrograms)
             programs = Self.mainPrograms(of: pilot, in: bottle)

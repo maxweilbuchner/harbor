@@ -141,8 +141,13 @@ runtime (in the background pass and before a start), and before a program starts
 revision of the pilot than the bottle records. Never while the bottle is running, never the installer; a
 failure is a status line and the program starts all the same. A bottle whose pilot left the list is left alone.
 
-Setting a program up by a pilot is so far reachable from `harbor-cli` only (`pilot check | apply | status |
-repair` with a file, `sign-pilots`, `pilots`); the add flow's use of the list is the next child of #106.
+The add flow uses the list (`AddProgram.pilots`): a dropped file that a pilot's `match` knows is set up by
+that pilot instead of the general way (bottle named after the pilot, its `programs.main` as the entries); a
+`matchNote` is asked first, as a question in the add sheet, before anything is made. A `listed` pilot (one with
+its own download) is an "Add <name>" item in the Add Program menu. A pilot whose `requires` this Harbor doesn't
+meet is passed over for a later one that knows the file, or else named in the failure ("… needs a newer
+Harbor"). `harbor-cli` reaches the same engine with a file: `pilot check | apply | status | repair`, and
+`sign-pilots`, `pilots` for the list.
 
 ## 8. Process model, signing, distribution
 

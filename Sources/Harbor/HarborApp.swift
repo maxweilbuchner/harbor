@@ -182,7 +182,22 @@ final class AppModel {
     /// Looks for a newer list of pilots, beside whatever else goes on (the feed asks at most once an hour).
     func refreshPilots() {
         guard let pilotFeed else { return }
-        Task.detached(priority: .utility) { await pilotFeed.refresh() }
+        Task.detached(priority: .utility) { [weak self] in
+            await pilotFeed.refresh()
+            let listed = Self.listed(in: pilotFeed)
+            await MainActor.run { self?.listedPilots = listed }
+        }
+    }
+
+    /// Where pilots' downloads are kept, if not in the components' cache (tests).
+    private let pilotDownloads: URL?
+
+    /// The pilots that bring their own installer and so have an item in the Add Program menu, by name.
+    private(set) var listedPilots: [Pilot] = []
+
+    private nonisolated static func listed(in feed: PilotFeed?) -> [Pilot] {
+        (feed?.pilots() ?? []).filter { $0.listed == true }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     /// The list of pilots (per-program setups, #106) and the key it must be signed with (Info.plist; development
@@ -440,7 +455,11 @@ final class AppModel {
     var pendingDuplicate: (file: URL, existing: LibraryItem, name: String)?
 
     struct AddState: Identifiable, Equatable {
-        enum Phase: Equatable { case working(AddProgram.Step), store(GameStores.Store, GameStores.Step), component(String), updating, failed(String) }
+        enum Phase: Equatable {
+            case working(AddProgram.Step), store(GameStores.Store, GameStores.Step), component(String), updating, failed(String)
+            /// A pilot knows the dropped file and has something to say before it sets the program up (#109).
+            case confirm(name: String, note: String)
+        }
         let id = UUID()
         var fileName: String
         var phase: Phase
@@ -452,6 +471,17 @@ final class AppModel {
     /// sheet's Stop and Cancel act on.
     private var addBottle: Bottle?
     private var endAddTask: () -> Void = {}
+    /// The add that waits for the answer to a pilot's note (`AddState.Phase.confirm`).
+    private var pilotAnswer: CheckedContinuation<Bool, Never>?
+
+    /// The answer to a pilot's note: set the program up, or add nothing.
+    func answerPilot(setUp: Bool) {
+        guard let answer = pilotAnswer else { return }
+        pilotAnswer = nil
+        // Not "reading the file" again: Cancel takes that sheet away at once, and this add is past it.
+        if setUp, case .confirm(let name, _) = addState?.phase { addState?.phase = .working(.preparingWindows(name: name)) }
+        answer.resume(returning: setUp)
+    }
 
     private func showSheet(_ state: AddState, bottle: Bottle? = nil) {
         addState = state
@@ -470,6 +500,7 @@ final class AppModel {
     /// only just being started when the first click came is ended by the next.
     func cancelAdd() {
         endAddTask()
+        answerPilot(setUp: false)
         // Nothing runs yet while the file is being read, so the sheet goes at once; the add ends itself when
         // the read returns.
         if case .working(.analyzing) = addState?.phase { addState = nil }
@@ -491,7 +522,7 @@ final class AppModel {
     /// and folders of their own. `background: false` starts nothing by itself: no pre-made Windows environment,
     /// no check for newer Windows support, none of the development modes below.
     init(store: BottleStore, launcher: WineLauncher?, runtimeInstaller: RuntimeInstaller? = nil,
-         minimumRuntimeSequence: Int? = nil, pilotFeed: PilotFeed? = nil, shortcuts: URL = AppShortcuts.defaultDirectory, salt: LaunchSalt = LaunchSalt(),
+         minimumRuntimeSequence: Int? = nil, pilotFeed: PilotFeed? = nil, pilotDownloads: URL? = nil, shortcuts: URL = AppShortcuts.defaultDirectory, salt: LaunchSalt = LaunchSalt(),
          templates: URL = PrefixTemplate.defaultDirectory, statistics: UsageStatistics = UsageStatistics(),
          service: HarborService = .live, suggestedName: @escaping @Sendable (URL) -> String? = AddProgram.suggestedName(for:),
          background: Bool = true) {
@@ -502,6 +533,8 @@ final class AppModel {
         self.runtimeInstaller = runtimeInstaller
         self.minimumRuntimeSequence = minimumRuntimeSequence
         self.pilotFeed = pilotFeed
+        self.pilotDownloads = pilotDownloads
+        listedPilots = Self.listed(in: pilotFeed)
         self.shortcuts = AppShortcuts(directory: shortcuts)
         self.salt = salt
         self.templates = templates
@@ -539,6 +572,10 @@ final class AppModel {
             }
             // With it, HARBOR_PREVIEW_STATUS=<text> shows a status line.
             status = ProcessInfo.processInfo.environment["HARBOR_PREVIEW_STATUS"]
+        } else if let note = debugOverride(ProcessInfo.processInfo.environment["HARBOR_PREVIEW_PILOT_NOTE"]) {
+            // Development builds only: the question a pilot's note asks, as "<name>|<note>".
+            let parts = note.split(separator: "|", maxSplits: 1).map(String.init)
+            addState = AddState(fileName: parts[0], phase: .confirm(name: parts[0], note: parts.last ?? ""))
         } else {
             checkForRuntimeUpdate()
         }
@@ -710,10 +747,56 @@ final class AppModel {
             pendingDuplicate = (file, existing, name)
             return
         }
-        let flow = AddProgram(store: store, launcher: launcher, template: PrefixTemplate(launcher: launcher, directory: templates))
+        await runAdd(id, with: launcher) { flow, progress, created in
+            try await flow.add(file, progress: progress, created: created, confirm: { pilot in
+                // The sheet turns into the question; `answerPilot` (its buttons, or Cancel) answers it.
+                await withCheckedContinuation { answer in
+                    Task { @MainActor in
+                        guard self.addState?.id == id, case .working = self.addState?.phase, self.pilotAnswer == nil else {
+                            answer.resume(returning: false)
+                            return
+                        }
+                        self.pilotAnswer = answer
+                        self.addState?.phase = .confirm(name: pilot.name, note: pilot.matchNote ?? "")
+                    }
+                }
+            })
+        }
+    }
+
+    /// Sets up a program by a pilot that brings its own installer (the Add Program menu's "Add <name>").
+    func add(_ pilot: Pilot) async {
+        guard let launcher else { return }
+        guard addState == nil else {
+            status = Self.oneAtATime
+            return
+        }
+        if waitsForRuntimeSwitch() { return }
+        // Already set up by this pilot: opened instead, as a game store is.
+        if let item = library.first(where: { $0.bottle.settings.pilot?.id == pilot.id }) {
+            open(item)
+            return
+        }
+        let state = AddState(fileName: pilot.name, phase: .working(.preparingWindows(name: pilot.name)))
+        showSheet(state)
+        await runAdd(state.id, with: launcher) { flow, progress, created in
+            try await flow.add(pilot, progress: progress, created: created)
+        }
+    }
+
+    /// Runs `work` (an add by `AddProgram`) under the sheet of the add `id` and shows how it ended.
+    private func runAdd(_ id: UUID, with launcher: WineLauncher,
+                        _ work: @escaping @Sendable (AddProgram, @escaping @Sendable (AddProgram.Step) -> Void, @escaping @Sendable (Bottle) -> Void) async throws -> (Bottle, [Program])) async {
+        var flow = AddProgram(store: store, launcher: launcher, template: PrefixTemplate(launcher: launcher, directory: templates))
+        if let pilotFeed {
+            flow.pilots = { pilotFeed.pilots() }
+            flow.appBuild = appBuild
+            flow.runtimeSequence = runtimeInstaller?.installedSequence
+            if let pilotDownloads { flow.downloads = pilotDownloads }
+        }
         // In a task of its own, so that Cancel can end it.
-        let task = Task {
-            try await flow.add(file, progress: { step in
+        let task = Task { [flow] in
+            try await work(flow, { step in
                 Task { @MainActor in
                     // Not a late report that would undo "failed", nor one of an add whose sheet is gone.
                     guard self.addState?.id == id, case .working = self.addState?.phase else { return }
@@ -721,7 +804,7 @@ final class AppModel {
                     // The installer window should come to the front, not hide behind Harbor.
                     if case .runningInstaller = step { self.bringWineToFront(since: Date()) }
                 }
-            }, created: { bottle in
+            }, { bottle in
                 Task { @MainActor in if self.addState?.id == id { self.addBottle = bottle } }
             })
         }
@@ -740,7 +823,7 @@ final class AppModel {
         case .failure(let error):
             reload()
             // Cancelled: nothing of it was kept, and how the installer ended is no news.
-            if task.isCancelled { addState = nil } else { addState?.phase = .failed(ErrorMessage.text(for: error)) }
+            if task.isCancelled || error is CancellationError { addState = nil } else { addState?.phase = .failed(ErrorMessage.text(for: error)) }
         }
     }
 

@@ -14,6 +14,11 @@ public struct AddProgram: Sendable {
         /// The installer's own window is open; the user finishes it.
         case runningInstaller(name: String)
         case findingPrograms
+        /// A pilot's steps (#106): a Windows component it needs, its own download, and an installer it runs by
+        /// its own commands, without a window the user would have to finish.
+        case installingComponent(name: String)
+        case downloading(name: String)
+        case installing(name: String)
     }
 
     public enum Failure: Error, CustomStringConvertible, Equatable {
@@ -25,6 +30,9 @@ public struct AddProgram: Sendable {
         case unclearFolder
         /// A dropped folder that isn't a program's: Downloads, Desktop, a disk.
         case sharedFolder
+        /// The program's pilot asks for a newer Harbor, or newer Windows support, than this one.
+        case needsNewerHarbor(name: String)
+        case needsNewerWindowsSupport(name: String)
 
         public var description: String {
             switch self {
@@ -33,6 +41,8 @@ public struct AddProgram: Sendable {
             case .sharedFolder: String(localized: "This folder holds more than one program’s files. Drop the program itself.", bundle: Strings.bundle)
             case .installerFoundNothing(let n): String(localized: "The \(n) installer finished, but Harbor couldn’t find what it installed.", bundle: Strings.bundle)
             case .nothingInstalled(let n): String(localized: "The \(n) installer didn’t install anything.", bundle: Strings.bundle)
+            case .needsNewerHarbor(let n): String(localized: "\(n) needs a newer Harbor. Check for updates in Settings.", bundle: Strings.bundle)
+            case .needsNewerWindowsSupport(let n): String(localized: "\(n) needs newer Windows support. Check for updates in Settings.", bundle: Strings.bundle)
             }
         }
     }
@@ -41,6 +51,14 @@ public struct AddProgram: Sendable {
     public let launcher: WineLauncher
     /// New bottles clone this pre-built prefix when it's ready (under a second instead of about 25 s).
     public var template: PrefixTemplate?
+    /// The verified list of pilots (#106), read when a file is added: a file one of them knows is set up by it.
+    public var pilots: @Sendable () -> [Pilot] = { [] }
+    /// What a pilot's `requires` is held against: this Harbor's build (nil outside an app bundle: not held
+    /// against anything) and the sequence of the installed Windows support (nil: older than any).
+    public var appBuild: Int?
+    public var runtimeSequence: Int?
+    /// Where a pilot's downloads are kept (the components' cache).
+    public var downloads = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "Harbor/Recipes")
 
     public init(store: BottleStore, launcher: WineLauncher, template: PrefixTemplate? = nil) {
         self.store = store
@@ -53,13 +71,23 @@ public struct AddProgram: Sendable {
     /// `created` learns the new bottle as soon as its folder exists, so the caller can stop what runs in it.
     /// Cancelling the task keeps nothing: the bottle is removed, or goes to the Trash once the installer has run
     /// (the caller ends a running installer with `WineLauncher.shutdown`; nothing here interrupts it).
+    /// A file a pilot knows is set up by that pilot (`add(_:installer:)`). One with a note for the user is
+    /// first put to `confirm`, before anything exists; false ends the add as a cancelled one.
     public func add(_ file: URL, progress: @Sendable (Step) -> Void = { _ in },
-                    created: @Sendable (Bottle) -> Void = { _ in }) async throws -> (Bottle, [Program]) {
+                    created: @Sendable (Bottle) -> Void = { _ in },
+                    confirm: @Sendable (Pilot) async -> Bool = { _ in true }) async throws -> (Bottle, [Program]) {
         progress(.analyzing)
         let folder = Self.isFolder(file) ? file.standardizedFileURL.resolvingSymlinksInPath() : nil
         let file = try folder.map { try Self.entry(in: $0) } ?? file
         guard ["exe", "msi"].contains(file.pathExtension.lowercased()),
               let analysis = try? ProgramAnalysis.analyze(file) else { throw Failure.notAWindowsProgram }
+        if let pilot = try pilot(for: analysis) {
+            try Task.checkCancellation()
+            if pilot.matchNote != nil, !(await confirm(pilot)) { throw CancellationError() }
+            try Task.checkCancellation()
+            return try await add(pilot, installer: pilot.installer?.download == nil ? file : nil, mediaRoot: folder,
+                                 progress: progress, created: created)
+        }
         let name = Self.bottleName(for: analysis, file: folder ?? file)
         try Task.checkCancellation()
 
@@ -94,6 +122,23 @@ public struct AddProgram: Sendable {
         // records it at the next start).
         try bottle.savePrograms(programs)
         return (bottle, programs)
+    }
+
+    /// The pilot for a dropped file: the first in the list's order that knows the file and that this Harbor can
+    /// apply. One that knows it but needs something newer is said, not passed over for the general way.
+    /// A pilot that would run the file as its installer is none for a program that runs as it is.
+    func pilot(for analysis: ProgramAnalysis) throws -> Pilot? {
+        let knowing = pilots().filter { $0.matches(analysis) && (analysis.installer != nil || $0.installer?.download != nil) }
+        if let pilot = knowing.first(where: { unmetRequirement(of: $0) == nil }) { return pilot }
+        if let failure = knowing.first.flatMap(unmetRequirement) { throw failure }
+        return nil
+    }
+
+    /// What `pilot` requires that this Harbor isn't, as the failure that says so.
+    func unmetRequirement(of pilot: Pilot) -> Failure? {
+        if let build = pilot.requires?.appBuild, let appBuild, appBuild < build { return .needsNewerHarbor(name: pilot.name) }
+        if let sequence = pilot.requires?.runtime, (runtimeSequence ?? .min) < sequence { return .needsNewerWindowsSupport(name: pilot.name) }
+        return nil
     }
 
     /// Removes a new bottle that nothing was installed into yet.

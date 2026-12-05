@@ -41,7 +41,7 @@ import Testing
               if [ -f "$f" ]; then printf '    %s    %s    %s\\r\\n' "$(basename "$f")" "$(sed -n 1p "$f")" "$(sed -n 2p "$f")"; fi
             done;;
           esac;;
-        start) printf '%s\\n' "$*" >> "$BIN/calls"
+        start|[Cc]:*) printf '%s\\n' "$*" >> "$BIN/calls"
         \(start)
         ;;
         esac
@@ -88,6 +88,7 @@ import Testing
     func model(wine: Bool = true, installer: RuntimeInstaller? = nil, minimum: Int? = nil, pilots: PilotFeed? = nil,
                suggestedName: @escaping @Sendable (URL) -> String? = AddProgram.suggestedName(for:)) -> AppModel {
         AppModel(store: store, launcher: wine ? launcher : nil, runtimeInstaller: installer, minimumRuntimeSequence: minimum, pilotFeed: pilots,
+                 pilotDownloads: base.appending(path: "downloads"),
                  shortcuts: shortcuts.directory, salt: LaunchSalt(file: URL(filePath: "/dev/null/launch-salt")),
                  templates: base.appending(path: "templates"), statistics: statistics, service: service,
                  suggestedName: suggestedName, background: false)

@@ -249,4 +249,146 @@ import Testing
         #expect(try AddProgram.entry(in: base.appending(path: "Manual Samuel")).lastPathComponent == "Manual Samuel.exe")
         #expect(try AddProgram.entry(in: base.appending(path: "Thing")).lastPathComponent == "thing.exe")
     }
+
+    // MARK: Pilots (#109)
+
+    /// What the installer of the tests below leaves: two programs, each with its Start Menu shortcut.
+    static let suite = """
+        mkdir -p "$C/Games/Thing"
+        cp "$APP" "$C/Games/Thing/Thing.exe"; cp "$APP" "$C/Games/Thing/Extra.exe"
+        cp "$LINKS"/*.lnk "$MENU/"
+        """
+    static let suiteLinks = ["Thing.lnk": ProgramsTests.link(target: #"C:\Games\Thing\Thing.exe"#),
+                             "Thing Extra.lnk": ProgramsTests.link(target: #"C:\Games\Thing\Extra.exe"#)]
+
+    /// `flow` with a list of pilots, as a Harbor of the given build with Windows support of the given sequence.
+    static func flow(_ flow: AddProgram, _ pilots: [Pilot], appBuild: Int? = nil, runtime: Int? = nil) -> AddProgram {
+        var flow = flow
+        flow.pilots = { pilots }
+        flow.appBuild = appBuild
+        flow.runtimeSequence = runtime
+        return flow
+    }
+
+    /// A pilot that knows the tests' installer (its product is "Fixture App") and wants one of its two programs.
+    func pilot(_ id: String = "thing", product: String = "fixture app") -> Pilot {
+        Pilot(format: 1, id: id, name: "Thing Suite", revision: 2, match: [.init(productName: product)],
+              files: [.init(path: "Games/Thing/settings.ini", text: "quiet=1\n")],
+              programs: .init(main: ["games/thing/thing.exe"]), verify: [.init(file: "Games/Thing/Thing.exe")])
+    }
+
+    // protects=a dropped installer that a pilot knows gives one bottle named after the pilot, with the pilot's
+    // file in it, exactly programs.main as its entries (named by their shortcut) and the pilot's id and
+    // revision in bottle.json; fails_when=the general way runs instead (the product's name, every shortcut an
+    // entry, no record); no_claim=a script stands in for Wine and the installer; no registry step is applied.
+    @Test func aDroppedInstallerAPilotKnowsIsSetUpByThatPilot() async throws {
+        let f = try fixture(installer: Self.suite, links: Self.suiteLinks)
+        defer { try? fm.removeItem(at: f.base) }
+        let flow = Self.flow(f.flow, [pilot("other", product: "Something Else"), pilot()])
+        let steps = Steps()
+        let (bottle, programs) = try await flow.add(try program("Media/setup.exe", in: f.base), progress: { steps.add($0) })
+        #expect(f.store.list().map(\.settings.name) == ["Thing Suite"])
+        #expect(programs.map(\.name) == ["Thing"] && programs.map(\.windowsPath) == [#"C:\Games\Thing\Thing.exe"#])
+        #expect(bottle.programs() == programs)
+        #expect(try Bottle.load(from: bottle.root).settings.pilot == PilotRecord(id: "thing", revision: 2))
+        #expect(try String(contentsOf: bottle.driveC.appending(path: "Games/Thing/settings.ini"), encoding: .utf8) == "quiet=1\n")
+        // The installer is the user's file, opened: its own window is what the sheet tells about.
+        #expect(steps.all == [.analyzing, .preparingWindows(name: "Thing Suite"), .runningInstaller(name: "Thing Suite"), .findingPrograms])
+    }
+
+    // protects=a dropped installer no pilot knows goes the general way, pilots in the list or not: the bottle
+    // has the product's name, every program the installer's shortcuts name is an entry, and nothing records a
+    // pilot; fails_when=a pilot is applied to a file it doesn't match; no_claim=as above.
+    @Test func aDroppedInstallerNoPilotKnowsIsAddedAsBefore() async throws {
+        let f = try fixture(installer: Self.suite, links: Self.suiteLinks)
+        defer { try? fm.removeItem(at: f.base) }
+        let flow = Self.flow(f.flow, [pilot(product: "Something Else")])
+        let (bottle, programs) = try await flow.add(try program("Media/setup.exe", in: f.base))
+        #expect(bottle.settings.name == "Fixture App" && Set(programs.map(\.name)) == ["Thing", "Thing Extra"])
+        #expect(try Bottle.load(from: bottle.root).settings.pilot == nil)
+        #expect(!fm.fileExists(atPath: bottle.driveC.appending(path: "Games/Thing/settings.ini").path))
+    }
+
+    // protects=a dropped folder whose installer a pilot knows reaches the bottle whole (the folder beside the
+    // installer too), and a program that runs as it is goes the general way although a pilot knows its
+    // version strings; fails_when=the installer finds only itself, or a program is run as an installer and
+    // then missed; no_claim=the script's installer looks for the sibling file anywhere in the bottle.
+    @Test func aPilotGetsTheWholeDroppedFolderAndLeavesProgramsThatRunAsTheyAre() async throws {
+        let f = try fixture(installer: #"""
+            mkdir -p "$C/Games/Thing"; cp "$APP" "$C/Games/Thing/Thing.exe"
+            find -L "$WINEPREFIX" -name level.dat -exec cp {} "$C/Games/Thing/" \; 2>/dev/null
+            """#)
+        defer { try? fm.removeItem(at: f.base) }
+        let flow = Self.flow(f.flow, [pilot()])
+        _ = try program("Disc/setup.exe", in: f.base)
+        try fm.createDirectory(at: f.base.appending(path: "Disc/Data"), withIntermediateDirectories: true)
+        try Data("level".utf8).write(to: f.base.appending(path: "Disc/Data/level.dat"))
+        let (bottle, _) = try await flow.add(f.base.appending(path: "Disc"))
+        #expect(try Bottle.load(from: bottle.root).settings.pilot?.id == "thing")
+        #expect(fm.fileExists(atPath: bottle.driveC.appending(path: "Games/Thing/level.dat").path))
+
+        let plain = try await flow.add(try program("Portable/Thing.exe", in: f.base))
+        #expect(try Bottle.load(from: plain.0.root).settings.pilot == nil && plain.1.count == 1)
+    }
+
+    // protects=when the file a pilot promises is missing after the installer, the add fails saying so and the
+    // library holds no bottle (it is in the Trash); a note the user answers with no ends the add before a
+    // bottle or a start of Wine; fails_when=a half-set-up bottle stays, or something is made before the answer;
+    // no_claim=the script's installer stands in for one that installs something else than promised.
+    @Test func aPilotsFailedCheckAndARefusedNoteKeepNothing() async throws {
+        let f = try fixture(installer: #"mkdir -p "$C/Games/Other"; cp "$APP" "$C/Games/Other/Other.exe""#)
+        defer { try? fm.removeItem(at: f.base) }
+        let setup = try program("Media/setup.exe", in: f.base)
+        let plain = Self.flow(f.flow, [pilot()])
+        await #expect(throws: PilotError.verifyFailed("Games/Thing/Thing.exe")) { _ = try await plain.add(setup) }
+        #expect(f.store.list().isEmpty)
+        #expect(try fm.contentsOfDirectory(atPath: f.base.appending(path: "trash").path).count == 1)
+
+        var noted = pilot()
+        noted.matchNote = "Sign in afterwards."
+        let asking = Self.flow(f.flow, [noted])
+        let asked = Steps()
+        await #expect(throws: CancellationError.self) {
+            _ = try await asking.add(setup, progress: { asked.add($0) }, confirm: { pilot in pilot.matchNote != "Sign in afterwards." })
+        }
+        #expect(asked.all == [.analyzing] && f.store.list().isEmpty)
+        #expect(try fm.contentsOfDirectory(atPath: f.base.appending(path: "trash").path).count == 1)
+    }
+
+    // protects=a pilot that asks for a newer Harbor than this one is not applied: with another pilot for the
+    // file that this Harbor can apply, that one is used; with none, the add ends with the sentence naming the
+    // program and nothing is made. Newer Windows support likewise; a Harbor that doesn't know its build holds
+    // no pilot back; fails_when=a pilot runs on a Harbor it wasn't written for, or the file silently goes the
+    // general way; no_claim=the build and the sequence are given to the flow, not read from an app.
+    @Test func aPilotThatNeedsANewerHarborIsNotApplied() async throws {
+        let f = try fixture(installer: Self.suite, links: Self.suiteLinks)
+        defer { try? fm.removeItem(at: f.base) }
+        let setup = try program("Media/setup.exe", in: f.base)
+        var newer = pilot("newer"), older = pilot("older"), runtime = pilot("runtime")
+        newer.requires = .init(appBuild: 31)
+        older.requires = .init(runtime: 5, appBuild: 30)
+        runtime.requires = .init(runtime: 6)
+        let (tooNew, tooNewRuntime) = (Self.flow(f.flow, [newer], appBuild: 30, runtime: 5), Self.flow(f.flow, [runtime], appBuild: 30, runtime: 5))
+        let app = AddProgram.Failure.needsNewerHarbor(name: "Thing Suite"), windows = AddProgram.Failure.needsNewerWindowsSupport(name: "Thing Suite")
+        let listed = newer
+        await #expect(throws: app) { _ = try await tooNew.add(setup) }
+        await #expect(throws: app) { _ = try await tooNew.add(listed, installer: setup) }
+        await #expect(throws: windows) { _ = try await tooNewRuntime.add(setup) }
+        #expect(f.store.list().isEmpty)
+        #expect(app.description == "Thing Suite needs a newer Harbor. Check for updates in Settings.")
+        #expect(windows.description == "Thing Suite needs newer Windows support. Check for updates in Settings.")
+
+        let (bottle, _) = try await Self.flow(f.flow, [newer, runtime, older], appBuild: 30, runtime: 5).add(setup)
+        #expect(try Bottle.load(from: bottle.root).settings.pilot?.id == "older")
+        let (other, _) = try await Self.flow(f.flow, [newer], runtime: 5).add(setup)
+        #expect(try Bottle.load(from: other.root).settings.pilot?.id == "newer")
+    }
+}
+
+/// The steps an add reported, in order.
+final class Steps: @unchecked Sendable {
+    private let lock = NSLock()
+    private var steps: [AddProgram.Step] = []
+    func add(_ step: AddProgram.Step) { lock.withLock { steps.append(step) } }
+    var all: [AddProgram.Step] { lock.withLock { steps } }
 }
