@@ -24,6 +24,23 @@ import Testing
         C="$WINEPREFIX/drive_c"; APP='\(Self.app.path)'; BIN="$(dirname "$0")"
         case "$1" in
         wineboot) mkdir -p "$C/windows" "$WINEPREFIX/dosdevices";;
+        reg) printf '%s\\n' "$*" >> "$BIN/reg-calls"
+          op="$2"; key="$3"; shift 3
+          dir="$WINEPREFIX/registry/$(printf '%s' "$key" | tr 'A-Z\\\\' 'a-z/')"
+          name=""; type=REG_SZ; data=""
+          while [ $# -gt 0 ]; do
+            case "$1" in /v) name="$2"; shift;; /t) type="$2"; shift;; /d) data="$2"; shift;; esac
+            shift
+          done
+          case "$op" in
+          add) mkdir -p "$dir"; printf '%s\\n%s\\n' "$type" "$data" > "$dir/$name";;
+          delete) rm -f "$dir/$name";;
+          query) [ -d "$dir" ] || exit 1
+            printf '\\r\\n%s\\r\\n' "$(printf '%s' "$key" | sed 's/^HKCU/HKEY_CURRENT_USER/; s/^HKLM/HKEY_LOCAL_MACHINE/')"
+            for f in "$dir"/*; do
+              if [ -f "$f" ]; then printf '    %s    %s    %s\\r\\n' "$(basename "$f")" "$(sed -n 1p "$f")" "$(sed -n 2p "$f")"; fi
+            done;;
+          esac;;
         start) printf '%s\\n' "$*" >> "$BIN/calls"
         \(start)
         ;;
@@ -68,9 +85,9 @@ import Testing
 
     /// A model on this library that starts nothing by itself. The secret for store games' IDs is never saved:
     /// a rescan that ends after `cleanUp` would bring the folder back with it.
-    func model(wine: Bool = true, installer: RuntimeInstaller? = nil, minimum: Int? = nil,
+    func model(wine: Bool = true, installer: RuntimeInstaller? = nil, minimum: Int? = nil, pilots: PilotFeed? = nil,
                suggestedName: @escaping @Sendable (URL) -> String? = AddProgram.suggestedName(for:)) -> AppModel {
-        AppModel(store: store, launcher: wine ? launcher : nil, runtimeInstaller: installer, minimumRuntimeSequence: minimum,
+        AppModel(store: store, launcher: wine ? launcher : nil, runtimeInstaller: installer, minimumRuntimeSequence: minimum, pilotFeed: pilots,
                  shortcuts: shortcuts.directory, salt: LaunchSalt(file: URL(filePath: "/dev/null/launch-salt")),
                  templates: base.appending(path: "templates"), statistics: statistics, service: service,
                  suggestedName: suggestedName, background: false)
@@ -124,6 +141,26 @@ import Testing
     func item(_ name: String, in model: AppModel) async throws -> LibraryItem {
         await model.reload().value
         return try #require(model.library.first { $0.program.name == name })
+    }
+
+    /// A verified list of `pilots` (each as its JSON object) the way the app keeps one: signed with a key made
+    /// here, fetched from a folder that stands in for the server.
+    func pilotFeed(_ pilots: [[String: Any]], sequence: Int = 1) async throws -> PilotFeed {
+        let key = RuntimeSigning.newPrivateKey(), server = base.appending(path: "pilot-server-\(sequence)")
+        try fm.createDirectory(at: server, withIntermediateDirectories: true)
+        let data = try JSONSerialization.data(withJSONObject: ["sequence": sequence, "pilots": pilots] as [String: Any])
+        try data.write(to: server.appending(path: "pilots.json"))
+        try Data(try RuntimeSigning.sign(data, privateKey: key).utf8).write(to: server.appending(path: "pilots.json.sig"))
+        let feed = PilotFeed(listURL: server.appending(path: "pilots.json"),
+                             publicKey: try RuntimeSigning.publicKey(try RuntimeSigning.publicKey(forPrivate: key)),
+                             cacheDirectory: base.appending(path: "pilots-\(sequence)"))
+        await feed.refresh()
+        return feed
+    }
+
+    /// What the fixture's Wine was asked to do to the registry so far, one line per `reg` command.
+    func registryCalls() -> [String] {
+        ((try? String(contentsOf: bin.appending(path: "reg-calls"), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
     }
 
     /// What Wine was asked to start so far, one line per start.

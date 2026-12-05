@@ -128,6 +128,26 @@ extension WineLauncher {
         return unmet
     }
 
+    /// Puts back what the bottle's pilot describes, after something may have changed it (Wine updated the
+    /// prefix) or the pilot itself changed (a higher revision in `pilots`, the verified list): applies the
+    /// unmet state steps and records the listed revision. The installer never runs here. Returns false, having
+    /// done nothing, for a bottle set up without a pilot or by one the list doesn't hold (any more).
+    /// Not for a bottle that is running: the callers look first.
+    @discardableResult
+    public func restorePilot(_ bottle: Bottle, from pilots: [Pilot]) async throws -> Bool {
+        // The settings as they are now: the caller's copy may be from before the user changed something.
+        var bottle = (try? Bottle.load(from: bottle.root)) ?? bottle
+        guard let record = bottle.settings.pilot, let pilot = pilots.first(where: { $0.id == record.id }) else { return false }
+        try await applyState(of: pilot, in: &bottle)
+        if pilot.revision > record.revision {
+            // Into the settings as they are by now: applying may have taken minutes (a component's download).
+            bottle = (try? Bottle.load(from: bottle.root)) ?? bottle
+            bottle.settings.pilot = PilotRecord(id: pilot.id, revision: pilot.revision)
+            try bottle.save()
+        }
+        return true
+    }
+
     /// Runs the pilot's installer in `bottle` and waits until all it started has ended: the pilot's download
     /// (fetched into `cache`, checked against its size and SHA-256 before a byte of it reaches the bottle), or
     /// else `dropped`, the file the user gave. Throws when a command ends with a status the pilot doesn't count

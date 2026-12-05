@@ -456,4 +456,92 @@ import Testing
         try end("go2", with: 0, in: f)
         try await f.wait(for: "the second end") { model.running.isEmpty }
     }
+
+    // MARK: Pilots (#110)
+
+    /// The pilot of the bottles below, as the list holds it.
+    func pilot(revision: Int, registry: [[String: Any]] = [], files: [[String: Any]] = []) -> [String: Any] {
+        ["format": 1, "id": "thing", "name": "Thing", "revision": revision, "registry": registry, "files": files,
+         "programs": ["main": [#"Games\Thing.exe"#]], "verify": [["file": "Games/Thing.exe"]]]
+    }
+
+    /// A bottle with one program, recorded as set up by revision 1 of that pilot.
+    func pilotedBottle(_ f: AppModelFixture) throws -> Bottle {
+        var bottle = try f.bottle("Thing", programs: ["Thing"]).bottle
+        bottle.settings.pilot = PilotRecord(id: "thing", revision: 1)
+        try bottle.save()
+        return bottle
+    }
+
+    // protects=when the list carries a higher revision of a bottle's pilot, starting its program first applies
+    // what the revision adds and records it, then starts the program; the next start touches the registry not
+    // at all; fails_when=the program starts on the old setup, never starts, or every start pays the check's
+    // Wine starts; no_claim=the fixture's script stands in for Wine and its registry, a signed file for the list.
+    @Test(.timeLimit(.minutes(1))) func aNewerRevisionOfTheSetupIsAppliedBeforeTheProgramStarts() async throws {
+        let f = try AppModelFixture()
+        defer { f.cleanUp() }
+        let bottle = try pilotedBottle(f)
+        let added: [String: Any] = ["key": #"HKCU\Software\Thing"#, "name": "Added", "type": "string", "value": "yes"]
+        let model = f.model(pilots: try await f.pilotFeed([pilot(revision: 2, registry: [added])]))
+        let thing = try await f.item("Thing", in: model)
+        model.open(thing)
+        #expect(model.status == "Updating the setup of Thing before Thing starts…" && f.calls().isEmpty)
+        model.open(thing)                                    // a second click meanwhile starts nothing more
+        try await f.wait(for: "the start") { f.calls().count == 1 }
+        #expect(f.registryCalls().contains(#"reg add HKCU\Software\Thing /v Added /t REG_SZ /d yes /f"#))
+        #expect(try Bottle.load(from: bottle.root).settings.pilot == PilotRecord(id: "thing", revision: 2))
+        #expect(model.status == nil)
+        try await f.wait(for: "its end") { model.running.isEmpty }
+        let before = f.registryCalls().count
+        model.open(thing)
+        try await f.wait(for: "the second start") { f.calls().count == 2 }
+        #expect(f.registryCalls().count == before)
+    }
+
+    // protects=a setup that can't be refreshed is said in the status line, with the bottle's name and the
+    // reason, and the program starts all the same; fails_when=the failure is silent, or keeps the program from
+    // starting; no_claim=the failing step is a file whose folder is a link out of drive C:, one failure of many.
+    @Test(.timeLimit(.minutes(1))) func aSetupThatCantBeRefreshedIsSaidAndTheProgramStarts() async throws {
+        let f = try AppModelFixture()
+        defer { f.cleanUp() }
+        let bottle = try pilotedBottle(f)
+        try fm.createSymbolicLink(at: bottle.driveC.appending(path: "Out"), withDestinationURL: f.base)
+        let model = f.model(pilots: try await f.pilotFeed([pilot(revision: 2, files: [["path": "Out/a.txt", "text": "x"]])]))
+        model.open(try await f.item("Thing", in: model))
+        try await f.wait(for: "the start") { f.calls().count == 1 }
+        #expect(model.status == "Couldn’t refresh the setup of Thing: Out/a.txt leads out of drive C:.")
+        #expect(!fm.fileExists(atPath: f.base.appending(path: "a.txt").path))
+        #expect(try Bottle.load(from: bottle.root).settings.pilot?.revision == 1)
+    }
+
+    // protects=a bottle that is running is never refreshed: its program is started (a second window) without a
+    // single registry command, and the record stays; fails_when=the setup is changed under a running program;
+    // no_claim=a process holding the lock Wine's server would hold stands in for a running bottle.
+    @Test(.timeLimit(.minutes(1))) func aRunningBottlesSetupIsLeftAlone() async throws {
+        let f = try AppModelFixture()
+        defer { f.cleanUp() }
+        let bottle = try pilotedBottle(f)
+        // What `Bottle.isRunning` looks for: a write lock on the server folder's `lock`, held by another process.
+        var info = stat()
+        try #require(stat(bottle.prefix.path, &info) == 0)
+        let folder = URL(filePath: "/tmp/.wine-\(getuid())/server-\(String(UInt64(bitPattern: Int64(info.st_dev)), radix: 16))-\(String(info.st_ino, radix: 16))")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+        let holder = Process()
+        holder.executableURL = URL(filePath: "/usr/bin/python3")
+        holder.arguments = ["-c", "import fcntl, sys\nf = open(sys.argv[1], 'w')\nfcntl.lockf(f, fcntl.LOCK_EX)\nprint('held', flush=True)\nsys.stdin.read()", folder.appending(path: "lock").path]
+        let (input, output) = (Pipe(), Pipe())
+        holder.standardInput = input
+        holder.standardOutput = output
+        try holder.run()
+        defer { try? input.fileHandleForWriting.close(); holder.waitUntilExit() }
+        try #require(String(decoding: output.fileHandleForReading.availableData, as: UTF8.self).hasPrefix("held"))
+        try #require(bottle.isRunning())
+        let added: [String: Any] = ["key": #"HKCU\Software\Thing"#, "name": "Added", "type": "string", "value": "yes"]
+        let model = f.model(pilots: try await f.pilotFeed([pilot(revision: 2, registry: [added])]))
+        model.open(try await f.item("Thing", in: model))
+        try await f.wait(for: "the start") { f.calls().count == 1 }
+        #expect(f.registryCalls().isEmpty)
+        #expect(try Bottle.load(from: bottle.root).settings.pilot?.revision == 1)
+    }
 }

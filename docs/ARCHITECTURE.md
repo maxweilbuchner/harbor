@@ -136,8 +136,13 @@ pilots can't publish a runtime. The last verified list is kept in `Application S
 verified again at every read; a list with a smaller `sequence` than the kept one is refused; the server is
 asked at most once an hour. A build without the key uses no pilots.
 
-So far pilots are reachable from `harbor-cli`: `pilot check | apply | status | repair` with a file,
-`sign-pilots` and `pilots`. The app fetches the list but doesn't act on it yet (next children of #106).
+A bottle set up by a pilot is kept in that state (`restorePilot`): after Wine updated its prefix for a new
+runtime (in the background pass and before a start), and before a program starts when the list carries a higher
+revision of the pilot than the bottle records. Never while the bottle is running, never the installer; a
+failure is a status line and the program starts all the same. A bottle whose pilot left the list is left alone.
+
+Setting a program up by a pilot is so far reachable from `harbor-cli` only (`pilot check | apply | status |
+repair` with a file, `sign-pilots`, `pilots`); the add flow's use of the list is the next child of #106.
 
 ## 8. Process model, signing, distribution
 

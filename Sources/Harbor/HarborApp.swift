@@ -187,12 +187,27 @@ final class AppModel {
 
     /// The list of pilots (per-program setups, #106) and the key it must be signed with (Info.plist; development
     /// builds may override key and address by environment). nil in a build without the key: no pilots then.
-    let pilotFeed: PilotFeed? = {
+    let pilotFeed: PilotFeed?
+
+    private static var bundledPilotFeed: PilotFeed? {
         let env = ProcessInfo.processInfo.environment
         guard let keyText = debugOverride(env["HARBOR_PILOT_PUBLIC_KEY"]) ?? Bundle.main.infoDictionary?["HarborPilotPublicKey"] as? String,
               let key = try? RuntimeSigning.publicKey(keyText) else { return nil }
         return PilotFeed(listURL: debugOverride(env["HARBOR_PILOT_LIST_URL"]).flatMap(URL.init(string:)) ?? PilotFeed.defaultListURL, publicKey: key)
-    }()
+    }
+
+    /// The listed pilot a bottle's state should be brought to before its program starts: the one that set it
+    /// up, when the list carries a higher revision of it than the bottle records. (The record is read from the
+    /// bottle's file: the library's copy is from the last scan.)
+    private func newerPilot(for bottle: Bottle) -> Pilot? {
+        guard bottle.settings.pilot != nil, let record = (try? Bottle.load(from: bottle.root))?.settings.pilot else { return nil }
+        return pilotFeed?.pilots().first { $0.id == record.id && $0.revision > record.revision }
+    }
+
+    /// Said once per try when a pilot's state couldn't be put back; the program is started all the same.
+    private func setupProblem(in bottle: Bottle, _ error: any Error) -> String {
+        String(localized: "Couldn’t refresh the setup of \(bottle.settings.name): \(ErrorMessage.text(for: error))")
+    }
 
     func loadRuntimeOffer() async {
         guard let installer = runtimeInstaller, let manifest = try? await installer.fetchManifest() else { return }
@@ -469,14 +484,14 @@ final class AppModel {
 
     convenience init() {
         self.init(store: .default, launcher: Self.makeLauncher(), runtimeInstaller: Self.bundledRuntimeInstaller,
-                  minimumRuntimeSequence: Self.bundledMinimumRuntimeSequence)
+                  minimumRuntimeSequence: Self.bundledMinimumRuntimeSequence, pilotFeed: Self.bundledPilotFeed)
     }
 
     /// What `init()` takes from this Mac and from the app's bundle, given instead: tests bring a library, a Wine
     /// and folders of their own. `background: false` starts nothing by itself: no pre-made Windows environment,
     /// no check for newer Windows support, none of the development modes below.
     init(store: BottleStore, launcher: WineLauncher?, runtimeInstaller: RuntimeInstaller? = nil,
-         minimumRuntimeSequence: Int? = nil, shortcuts: URL = AppShortcuts.defaultDirectory, salt: LaunchSalt = LaunchSalt(),
+         minimumRuntimeSequence: Int? = nil, pilotFeed: PilotFeed? = nil, shortcuts: URL = AppShortcuts.defaultDirectory, salt: LaunchSalt = LaunchSalt(),
          templates: URL = PrefixTemplate.defaultDirectory, statistics: UsageStatistics = UsageStatistics(),
          service: HarborService = .live, suggestedName: @escaping @Sendable (URL) -> String? = AddProgram.suggestedName(for:),
          background: Bool = true) {
@@ -486,6 +501,7 @@ final class AppModel {
         self.launcher = launcher
         self.runtimeInstaller = runtimeInstaller
         self.minimumRuntimeSequence = minimumRuntimeSequence
+        self.pilotFeed = pilotFeed
         self.shortcuts = AppShortcuts(directory: shortcuts)
         self.salt = salt
         self.templates = templates
@@ -566,8 +582,18 @@ final class AppModel {
         guard let launcher else { return }
         // A running bottle is left for later: its Windows session belongs to the previous Wine build.
         let bottles = store.list().filter { $0.needsWindowsUpdate(for: launcher.runtime) && !$0.isRunning() }
-        Task.detached(priority: .background) {
-            for bottle in bottles { try? await launcher.updateWindows(bottle) }
+        let pilots = bottles.contains { $0.settings.pilot != nil } ? pilotFeed?.pilots() ?? [] : []
+        Task.detached(priority: .background) { [weak self] in
+            for bottle in bottles {
+                guard (try? await launcher.updateWindows(bottle)) != nil else { continue }
+                // The update rewrote Windows' own files: what the bottle's pilot placed is put back (#110).
+                // Not under a program started meanwhile; its next start after quitting finds nothing changed
+                // by then, and a newer revision is applied there.
+                if bottle.isRunning() { continue }
+                do { try await launcher.restorePilot(bottle, from: pilots) } catch {
+                    await MainActor.run { self?.status = self?.setupProblem(in: bottle, error) }
+                }
+            }
         }
     }
 
@@ -796,6 +822,9 @@ final class AppModel {
 
     func open(_ item: LibraryItem) {
         guard let launcher else { return }
+        // Its setup is being refreshed (below), which starts the program when done. Asked first of all: Wine runs
+        // for the refresh, so the bottle looks running, and a second click would start the program under it.
+        if refreshingSetups.contains(item.bottle.id) { return }
         if waitsForRuntimeSwitch() { return }
         if runtimeIsTooOld {
             status = RuntimeUpdateState.checking.statusWhileTooOld(starting: item.program.name, running: nil)
@@ -810,22 +839,50 @@ final class AppModel {
         // program is usually already open there, and the update would wait for it to quit).
         if item.bottle.needsWindowsUpdate(for: launcher.runtime), !item.bottle.isRunning(), addState == nil {
             showSheet(AddState(fileName: item.program.name, phase: .updating), bottle: item.bottle)
+            let pilots = item.bottle.settings.pilot != nil ? pilotFeed?.pilots() ?? [] : []
             let task = Task {
                 var problem: String?
                 do { try await launcher.updateWindows(item.bottle) } catch { problem = ErrorMessage.text(for: error) }
+                // The update rewrote Windows' own files: what the bottle's pilot placed is put back (#110).
+                // Not after a failed update: the state of the bottle is unknown then.
+                var setupProblem: String?
+                if problem == nil {
+                    do { try await launcher.restorePilot(item.bottle, from: pilots) } catch { setupProblem = self.setupProblem(in: item.bottle, error) }
+                }
                 addState = nil
                 // Cancelled: the program isn't wanted any more. (Windows is updated when it is next started.)
                 if Task.isCancelled { return }
                 // The program is started all the same: Windows tries the update again by itself then, and the
                 // program may well run. But what went wrong here is said.
                 if let problem { status = String(localized: "Opening \(item.program.name) although Windows couldn’t be updated for it: \(problem)") }
+                else if let setupProblem { status = setupProblem }
                 launchNow(item, with: launcher)
             }
             endAddTask = { task.cancel() }
             return
         }
+        // The list of pilots carries a newer revision of this bottle's setup: applied before the program starts,
+        // which takes a moment and is said in the status line. Never under a running program.
+        if item.bottle.settings.pilot != nil, !item.bottle.isRunning(), let pilot = newerPilot(for: item.bottle) {
+            refreshingSetups.insert(item.bottle.id)
+            let waiting = String(localized: "Updating the setup of \(item.bottle.settings.name) before \(item.program.name) starts…")
+            status = waiting
+            Task {
+                var problem: String?
+                do { try await launcher.restorePilot(item.bottle, from: [pilot]) } catch { problem = setupProblem(in: item.bottle, error) }
+                refreshingSetups.remove(item.bottle.id)
+                if let problem { status = problem } else if status == waiting { status = nil }
+                reload()        // the library's copy of the bottle learns the recorded revision
+                launchNow(item, with: launcher)
+            }
+            return
+        }
         launchNow(item, with: launcher)
     }
+
+    /// Bottles whose setup is being brought to a newer revision of their pilot right now; their programs start
+    /// when that is done, once.
+    private var refreshingSetups: Set<Bottle.ID> = []
 
     /// How many launches of each program are still going: a program can be opened twice, and is running until
     /// the last of them has ended.

@@ -199,6 +199,67 @@ import Testing
         #expect(try fm.contentsOfDirectory(atPath: f.base.appending(path: "trash").path).count == 2)
     }
 
+    // protects=after Wine updated a bottle's prefix, restorePilot puts back the registry value and the file a
+    // pilot placed, and the installer doesn't run; fails_when=what the update or anything else removed stays
+    // missing, or the installer runs again; no_claim=the script's wineboot removes nothing by itself: the two
+    // are removed by hand. WindowsTests/pilot runs a real `wineboot -u`.
+    @Test func restoringPutsBackWhatIsMissingAfterAWindowsUpdate() async throws {
+        let f = try fixture()
+        defer { try? fm.removeItem(at: f.base) }
+        let pilot = pilot(), launcher = f.flow.launcher
+        let (bottle, _) = try await f.flow.add(pilot, installer: try dropped(in: f.base))
+        try fm.removeItem(at: bottle.prefix.appending(path: "registry/hkcu/software/fixture/Channel"))
+        try fm.removeItem(at: bottle.driveC.appending(path: "odt/fixture.xml"))
+        try await launcher.updateWindows(bottle)
+        #expect(try await launcher.restorePilot(bottle, from: [pilot]))
+        #expect(try await launcher.unmetSteps(of: pilot, in: try Bottle.load(from: bottle.root)) == [])
+        #expect(fm.fileExists(atPath: bottle.driveC.appending(path: "odt/fixture.xml").path))
+        #expect(calls(in: f.base).filter { $0.hasPrefix("start") }.count == 1)
+    }
+
+    // protects=a bottle set up without a pilot, and one whose pilot the list doesn't hold, are left alone:
+    // restorePilot says false and Wine isn't started at all; fails_when=a withdrawn pilot's bottle is still
+    // rewritten, or every bottle pays a Wine start after each update; no_claim=none beyond protects.
+    @Test func aBottleWithoutAListedPilotIsLeftAlone() async throws {
+        let f = try fixture()
+        defer { try? fm.removeItem(at: f.base) }
+        var other = pilot()
+        other.id = "another-app"
+        let plain = try f.store.create(name: "Plain")
+        let (set, _) = try await f.flow.add(pilot(), installer: try dropped(in: f.base))
+        let before = calls(in: f.base)
+        #expect(try await !f.flow.launcher.restorePilot(plain, from: [pilot(), other]))
+        #expect(try await !f.flow.launcher.restorePilot(set, from: [other]))
+        #expect(try await !f.flow.launcher.restorePilot(set, from: []))
+        #expect(calls(in: f.base) == before)
+    }
+
+    // protects=a higher revision in the list is applied to the bottle (only what it adds is written) and
+    // recorded, and a second restore writes nothing; a setting the user changed meanwhile survives the record
+    // being saved; fails_when=the new revision's step is missing, the record stays behind (it would be applied
+    // at every start), or saving it puts back older settings; no_claim=the script stands in for Wine's registry.
+    @Test func aNewerRevisionIsAppliedAndRecordedOnce() async throws {
+        let f = try fixture()
+        defer { try? fm.removeItem(at: f.base) }
+        let launcher = f.flow.launcher
+        let (bottle, _) = try await f.flow.add(pilot(), installer: try dropped(in: f.base))
+        var changed = try Bottle.load(from: bottle.root)
+        changed.settings.macFilesAccess = true
+        try changed.save()
+        var newer = pilot()
+        newer.revision = 4
+        newer.registry?.append(.init(key: #"HKCU\Software\Fixture"#, name: "Added", type: .string, value: .text("yes")))
+        let before = calls(in: f.base).count
+        #expect(try await launcher.restorePilot(bottle, from: [newer]))         // `bottle`: the copy from before the change
+        #expect(calls(in: f.base).dropFirst(before).filter { !$0.hasPrefix("reg query") } == [#"reg add HKCU\Software\Fixture /v Added /t REG_SZ /d yes /f"#])
+        let saved = try Bottle.load(from: bottle.root)
+        #expect(saved.settings.pilot == PilotRecord(id: "fixture-app", revision: 4) && saved.settings.macFilesAccess)
+        let after = calls(in: f.base).count
+        #expect(try await launcher.restorePilot(bottle, from: [newer]))
+        #expect(calls(in: f.base).dropFirst(after).allSatisfy { $0.hasPrefix("reg query") })
+        #expect(try Bottle.load(from: bottle.root).settings.pilot?.revision == 4)
+    }
+
     // protects=a path below drive C: finds existing folders whatever their case, and one that leaves drive C:
     // through a link in the bottle is refused, for reading and for writing; fails_when=a second folder differing
     // in case is made, or a pilot's file is written outside the bottle; no_claim=none beyond protects.
