@@ -174,6 +174,17 @@ Harbor"). `harbor-cli` reaches the same engine with a file: `pilot check | apply
   so the installer can't change the files beside it. The one exception to "nothing is linked in": a folder too
   large to copy (over 5000 files or 2 GB) on a writable drive is still linked for the install.
 - `winemenubuilder` disabled (Harbor does its own Mac integration). (Done.)
+- **Licence store** (issue #96; Wine patch `scripts/patches/wine/0054`, test `WindowsTests/sppc/run.sh`).
+  Microsoft 365's installer hands its licence files to Windows' software licensing client (`sppc.dll`) and
+  Office asks it about them at every start; Wine had stubs, and Excel quit with "cannot verify the license".
+  Harbor's sppc keeps those files as they came, per bottle, under `C:\windows\system32\spp\store` and
+  answers from their text. It activates nothing and checks no signature: every product is reported as
+  unlicensed, the edition a fresh install runs as is reported as installed and not activated, nothing ever as licensed or
+  in a grace period. The program may run (`SLConsumeRight` succeeds) and decides by that status what it
+  offers; Microsoft 365 shows "Unlicensed Product" until its own licensing has fetched a licence for the
+  signed-in account from Microsoft. Product keys are not taken. For 64-bit programs only: a 32-bit one would look
+  for the store under `syswow64` and find none. The legal read of this is open (#78; owner
+  decision 5 of #106: it ships before the read).
 - **Microsoft account** (issue #97; both sides exist, in Harbor's own Wine from the revision after 10; Excel
   signed in with a personal account on 2026-12-04). Office signs in through Windows' account broker, which Wine
   doesn't have. The stand-in is a Wine DLL (`scripts/patches/wine/0053`, test `WindowsTests/webcore/run.sh`) and
