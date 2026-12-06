@@ -26,6 +26,7 @@ import Testing
                 "download": ["url": "https://example.com/setup.exe", "sha256": String(repeating: "ab", count: 32), "size": 12, "saveAs": "odt/setup.exe"],
                 "run": [[#"C:\odt\setup.exe"#, "/configure", #"C:\odt\fixture.xml"#]],
                 "successCodes": [0, 3010],
+                "staysRunning": true,
             ],
             "programs": ["main": [#"Program Files\Fixture\App.exe"#]],
             "verify": [["file": "Program Files/Fixture/App.exe"]],
@@ -59,7 +60,8 @@ import Testing
         #expect(pilot.id == "fixture-app" && pilot.name == "Fixture App" && pilot.revision == 3)
         #expect(pilot.requires == Pilot.Requires(runtime: 11, appBuild: 200))
         #expect(pilot.listed == true && pilot.matchNote == "Harbor can set up Fixture App.")
-        #expect(pilot.installer?.download?.saveAs == "odt/setup.exe" && pilot.installer?.successCodes == [0, 3010])
+        #expect(pilot.installer?.download?.saveAs == "odt/setup.exe" && pilot.installer?.successCodes == [0, 3010]
+                && pilot.installer?.staysRunning == true)
         #expect(pilot.installer?.run == [[#"C:\odt\setup.exe"#, "/configure", #"C:\odt\fixture.xml"#]])
         #expect(pilot.programs.main == [#"Program Files\Fixture\App.exe"#] && pilot.verify == [Pilot.Verify(file: "Program Files/Fixture/App.exe")])
         #expect(pilot.steps.map(\.description) == [

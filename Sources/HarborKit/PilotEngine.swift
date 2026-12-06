@@ -195,7 +195,10 @@ extension WineLauncher {
             }
             // Bootstrappers start the real setup and exit at once (as in `AddProgram.install`). After each
             // command, not only the last: the next one would start while Windows is still shutting down from
-            // this one, and no service can be started then (#115).
+            // this one, and no service can be started then (#115). An installer that leaves a service running
+            // would keep this wait forever; its pilot says so, and the session is ended instead (`wineserver -k`
+            // exits 1 when nothing runs).
+            if pilot.installer?.staysRunning == true { try? shutdown(bottle) }
             try await waitForShutdown(bottle)
         }
         bottle.clearImports()

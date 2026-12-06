@@ -67,6 +67,9 @@ public struct Pilot: Codable, Sendable, Equatable {
         /// Commands in order, each an argument array; `{installer}` stands for the installer's Windows path.
         public var run: [[String]]?
         public var successCodes: [Int]?
+        /// The installer leaves something running for good (Microsoft 365's service): Harbor ends the bottle's
+        /// programs after each command instead of waiting for them to end.
+        public var staysRunning: Bool?
     }
 
     public struct Programs: Codable, Sendable, Equatable {
@@ -153,7 +156,7 @@ public struct Pilot: Codable, Sendable, Equatable {
         "match": ["productName", "companyName", "originalFilename", "fileDescription"],
         "registry": ["key", "name", "type", "value"],
         "files": ["path", "text"],
-        "installer": ["download", "run", "successCodes"],
+        "installer": ["download", "run", "successCodes", "staysRunning"],
         "installer.download": ["url", "sha256", "size", "saveAs"],
         "programs": ["main"],
         "verify": ["file"],
