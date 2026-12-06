@@ -247,6 +247,14 @@ What leaves the Mac about any of this (issue #50) does so only after the user sa
    memory; whether runtimes must be re-signed with Harbor's Developer ID.
 5. **Deployment target**: currently macOS 27; lowering to 26 widens reach (D3DMetal 4 minimum OS unconfirmed).
 6. **Steam/anti-cheat**: many online games' anti-cheat refuses Wine; set expectations in the UI.
+7. **Microsoft 365 before the legal read.** Decided 2026-12-05 (#106, owner decision 5): the Excel pilot, the
+   licence store in the runtime (#96) and the MSXML 6 download (#111) ship without waiting for the legal read
+   of 2. What Harbor does is narrow: Microsoft's own installer and MSXML 6 are downloaded from Microsoft onto
+   the user's Mac and never redistributed; the licence store keeps the files that installer brings and answers
+   every question as "unlicensed", so Excel is licensed only by the user's sign-in with their own Microsoft 365
+   subscription; Harbor activates nothing and stores no product key. The read still happens and its result is
+   recorded here. If it says no, the fallback is a pilot list without the Excel pilot (a higher `sequence`;
+   environments already set up keep working) and a runtime revision without the store.
 
 ## 12. Independent review (2026-11-19) — what changes
 
