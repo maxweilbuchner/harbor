@@ -7,6 +7,15 @@
     <language>en</language>
     <!-- items: newest first, added by scripts/release-app.sh -->
     <item>
+      <title>Harbor 0.1.10</title>
+      <pubDate>Sun, 06 Dec 2026 13:45:52 +0000</pubDate>
+      <sparkle:version>259</sparkle:version>
+      <sparkle:shortVersionString>0.1.10</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/maxweilbuchner/harbor/releases/download/v0.1.10/Harbor-0.1.10.zip" sparkle:edSignature="iaszplK+aIBw0kSQO97va+zdNPhCv9eG+rn7ZrPmJfTj0/bb/4V6RWVSaoaKjjiEEPFfxfwlFxHuLJOBkDY9DQ==" length="6557154" type="application/octet-stream"/>
+      <harbor:installer url="https://github.com/maxweilbuchner/harbor/releases/download/v0.1.10/Harbor-0.1.10.pkg" length="6477284"/>
+    </item>
+    <item>
       <title>Harbor 0.1.9</title>
       <pubDate>Fri, 04 Dec 2026 12:54:02 +0000</pubDate>
       <sparkle:version>245</sparkle:version>
