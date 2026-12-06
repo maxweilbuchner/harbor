@@ -49,6 +49,7 @@ struct LibraryView: View {
     @State private var columns = NavigationSplitViewVisibility.automatic
     @FocusState private var gridFocused: Bool
     @State private var gridWidth: CGFloat = 0
+    @State private var cancelsInstall = false
 
     var body: some View {
         // Sidebar + grid, like Music and Photos: one place to filter, room for more sections later.
@@ -117,8 +118,10 @@ struct LibraryView: View {
                     .allowsHitTesting(false)
             }
         }
-        .sheet(item: Binding(get: { model.addState }, set: {
+        .sheet(item: Binding(get: { model.addSheet }, set: {
             // A sheet taken away some other way than by its buttons leaves no add waiting for its answer.
+            // Nor does a sheet that went because its add became a tile take the add along.
+            guard $0 != nil || model.addState?.asTile != true else { return }
             if $0 == nil { model.answerPilot(setUp: false) }
             model.addState = $0
         })) { state in
@@ -135,9 +138,9 @@ struct LibraryView: View {
 
     @ViewBuilder
     private var content: some View {
-        if model.library.isEmpty {
+        if model.library.isEmpty, model.installTile == nil {
             EmptyLibraryView(choose: { choosingFile = true }, addSteam: { Task { await model.addStore(.steam) } })
-        } else if visible.isEmpty {
+        } else if visible.isEmpty, model.installTile == nil {
             if search.isEmpty {
                 ContentUnavailableView(filter == .games ? "No Games Yet" : "No Apps Yet", systemImage: filter.symbol,
                                        description: Text("Programs you add appear here. Use “Treat as Game” to move one."))
@@ -156,6 +159,7 @@ struct LibraryView: View {
                     .focusEffectDisabled()
                     .focusedValue(\.selectedProgram, selected)
                     .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+                        guard !items.isEmpty else { return .ignored }
                         let current = items.firstIndex { selection.contains($0.id) }
                         let next = Self.tileIndex(after: current, pressing: press.key, count: items.count, columns: columnCount)
                         selection = [items[next].id]
@@ -163,6 +167,11 @@ struct LibraryView: View {
                         return .handled
                     }
                     .onKeyPress(.return, phases: .down) { _ in
+                        // With no program selected, Return is for the install's tile: the keyboard's way to it.
+                        if selected == nil, model.installTile != nil {
+                            model.showAddAsTile(false)
+                            return .handled
+                        }
                         guard let selected else { return .ignored }
                         model.open(selected)
                         return .handled
@@ -214,8 +223,100 @@ struct LibraryView: View {
                         if !item.managedByStore { Button("Remove from Library") { model.confirmRemoval(item) } }
                     }
             }
+            // After the programs, so the arrow keys' rows and columns stay those of the programs: the tile is
+            // no program yet and takes no part in the selection.
+            if let install = model.installTile {
+                InstallTile(state: install)
+                    .help("Double-click for details")
+                    .onTapGesture(count: 2) { model.showAddAsTile(false) }
+                    .contextMenu {
+                        if case .failed = install.phase {
+                            Button("Show Details") { model.showAddAsTile(false) }
+                            Button("Remove") { model.dismissFailedAdd() }
+                        } else {
+                            Button("Show Progress") { model.showAddAsTile(false) }
+                            Divider()
+                            Button("Cancel Installation…") { cancelsInstall = true }
+                        }
+                    }
+                    .accessibilityAction { model.showAddAsTile(false) }
+                    .accessibilityActions {
+                        if case .failed = install.phase {
+                            Button("Remove") { model.dismissFailedAdd() }
+                        } else {
+                            Button("Cancel Installation…") { cancelsInstall = true }
+                        }
+                    }
+            }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
+        // Not an install that ended while the question was up: its environment is the program's now.
+        .stopInstallAlert(for: model.installTile?.fileName ?? "", isPresented: $cancelsInstall) {
+            if model.installingName != nil { model.cancelAdd() }
+        }
+    }
+}
+
+extension View {
+    /// The question before a running install is thrown away: up to 40 minutes of work that one slip would cost.
+    func stopInstallAlert(for name: String, isPresented: Binding<Bool>, stop: @escaping () -> Void) -> some View {
+        alert("Stop Installing \(name)?", isPresented: isPresented) {
+            Button("Stop Installing", role: .destructive, action: stop)
+            Button("Continue Installing", role: .cancel) {}
+        } message: {
+            Text("What has been installed so far is discarded.")
+        }
+    }
+}
+
+/// A program a pilot is installing, where its tile will be: the library stays usable meanwhile (#117). A ring
+/// with an arrow, as a download has in the App Store; the bar under the name that was compared with it needed
+/// a placeholder icon, which looked like a missing one.
+struct InstallTile: View {
+    let state: AppModel.AddState
+
+    private var failed: Bool { if case .failed = state.phase { true } else { false } }
+    private var caption: String {
+        if failed { return String(localized: "Couldn’t Install") }
+        if state.cancelling { return String(localized: "Cancelling…") }
+        if case .working(.installing) = state.phase { return String(localized: "Installing…") }
+        return String(localized: "Finishing…")
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                if failed {
+                    Image(systemName: "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(.orange)
+                } else {
+                    Circle().stroke(.quaternary, lineWidth: 5)
+                    if let installed = state.installed {
+                        Circle().trim(from: 0, to: max(0.02, installed))
+                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Image(systemName: "arrow.down").font(.system(size: 20, weight: .semibold)).foregroundStyle(.secondary)
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+            }
+            .frame(width: 52, height: 52)
+            // The footprint of a program's icon, so the name sits where the other tiles' names do.
+            .frame(width: 72, height: 72)
+            .padding(10)
+            Text(state.fileName)
+                .font(.callout)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity)
+            Text(caption).font(.caption2).foregroundStyle(.secondary)
+        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(state.fileName)
+        .accessibilityValue(state.installed.map { "\(caption) \(Int($0 * 100)) %" } ?? caption)
+        .accessibilityHint(failed ? "Shows why" : "Shows the progress")
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -355,8 +456,12 @@ struct AddProgressSheet: View {
                 case .analyzing, .preparingWindows, .installingComponent, .downloading:
                     cancelButton.help("Don’t add this program")
                 case .installing:
-                    // Up to 40 minutes of work that one slip would throw away: asked first.
-                    Button("Cancel") { confirmsCancel = true }.keyboardShortcut(.cancelAction).help("Don’t add this program")
+                    HStack {
+                        // Up to 40 minutes of work that one slip would throw away: asked first.
+                        Button("Cancel") { confirmsCancel = true }.help("Don’t add this program")
+                        Button("Hide") { model.showAddAsTile(true) }.keyboardShortcut(.defaultAction)
+                            .help("The installation goes on; its tile in the library shows how far it is")
+                    }
                 case .runningInstaller:
                     HStack {
                         cancelButton.help("End the installer and add nothing")
@@ -394,18 +499,13 @@ struct AddProgressSheet: View {
                 Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(.orange)
                 Text("Couldn’t Add \(state.fileName)").font(.headline)
                 Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button("OK") { model.addState = nil }.keyboardShortcut(.defaultAction)
+                Button("OK") { model.dismissFailedAdd() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(28)
         .frame(width: 380)
         // On the sheet, not on the button: the button goes when the step moves on.
-        .alert("Stop Installing \(state.fileName)?", isPresented: $confirmsCancel) {
-            Button("Stop Installing", role: .destructive) { model.cancelAdd() }
-            Button("Continue Installing", role: .cancel) {}
-        } message: {
-            Text("What has been installed so far is discarded.")
-        }
+        .stopInstallAlert(for: state.fileName, isPresented: $confirmsCancel) { model.cancelAdd() }
     }
 
     /// A number stays on one line with its unit.

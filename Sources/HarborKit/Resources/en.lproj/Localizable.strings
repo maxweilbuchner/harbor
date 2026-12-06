@@ -12,8 +12,10 @@
 "%@ is missing a file it needs (%@). It usually comes with the program’s installer: try installing the program again with its full installer." = "%@ is missing a file it needs (%@). It usually comes with the program’s installer: try installing the program again with its full installer.";
 "%@ Is Ready" = "%@ Is Ready";
 "%@ is running and will be quit. %@" = "%@ is running and will be quit. %@";
+"%@ Is Still Installing" = "%@ Is Still Installing";
 "%@ leads out of drive C:." = "%@ leads out of drive C:.";
 "%@ needs a newer Harbor. Check for updates in Settings." = "%@ needs a newer Harbor. Check for updates in Settings.";
+"%@ needs a Windows update first. Open it again when %@ has finished installing." = "%@ needs a Windows update first. Open it again when %@ has finished installing.";
 "%@ needs Microsoft %@, which isn’t installed for it yet (%@ is missing)." = "%@ needs Microsoft %@, which isn’t installed for it yet (%@ is missing).";
 "%@ needs newer Windows support than is published yet. Try again later." = "%@ needs newer Windows support than is published yet. Try again later.";
 "%@ needs newer Windows support, but the newest didn’t start on this Mac. Harbor tries the next one published." = "%@ needs newer Windows support, but the newest didn’t start on this Mac. Harbor tries the next one published.";
@@ -45,6 +47,8 @@
 "Automatically check for updates" = "Automatically check for updates";
 "Built by %@; not updated by Harbor." = "Built by %@; not updated by Harbor.";
 "Cancel" = "Cancel";
+"Cancel Installation…" = "Cancel Installation…";
+"Cancelling…" = "Cancelling…";
 "Check for Updates…" = "Check for Updates…";
 "Check Now" = "Check Now";
 "Checking for updates…" = "Checking for updates…";
@@ -57,6 +61,8 @@
 "Copy Reference" = "Copy Reference";
 "Couldn't unpack %@ (tar exit %@)." = "Couldn't unpack %@ (tar exit %@).";
 "Couldn’t Add %@" = "Couldn’t Add %@";
+"Couldn’t add %@" = "Couldn’t add %@";
+"Couldn’t Install" = "Couldn’t Install";
 "Couldn’t move %@ to the Trash: %@" = "Couldn’t move %@ to the Trash: %@";
 "Couldn’t open %@: %@" = "Couldn’t open %@: %@";
 "Couldn’t quit %@: %@" = "Couldn’t quit %@: %@";
@@ -74,6 +80,7 @@
 "Don’t add this program" = "Don’t add this program";
 "Don’t open %@ now" = "Don’t open %@ now";
 "Don’t Share" = "Don’t Share";
+"Double-click for details" = "Double-click for details";
 "Download Windows Support" = "Download Windows Support";
 "Download Windows support to open %@." = "Download Windows support to open %@.";
 "Downloading %@…" = "Downloading %@…";
@@ -90,6 +97,7 @@
 "Everything installed for %@, including its saved data, goes to the Trash. You can put it back from there until you empty it." = "Everything installed for %@, including its saved data, goes to the Trash. You can put it back from there until you empty it.";
 "Finding Programs…" = "Finding Programs…";
 "Finish the installer’s window to continue. If it starts the program at the end, quit the program too. If nothing happens after that, click Stop." = "Finish the installer’s window to continue. If it starts the program at the end, quit the program too. If nothing happens after that, click Stop.";
+"Finishing…" = "Finishing…";
 "For %@. Microsoft’s installer runs in the background; this can take a few minutes." = "For %@. Microsoft’s installer runs in the background; this can take a few minutes.";
 "Found %@, installed earlier." = "Found %@, installed earlier.";
 "Found %lld programs installed earlier." = "Found %lld programs installed earlier.";
@@ -106,6 +114,7 @@
 "Harbor’s main window offers the download." = "Harbor’s main window offers the download.";
 "Harbor’s service didn’t accept it (status %@)." = "Harbor’s service didn’t accept it (status %@).";
 "Harbor’s service has taken as much as it accepts today. Try again tomorrow." = "Harbor’s service has taken as much as it accepts today. Try again tomorrow.";
+"Hide" = "Hide";
 "Install %@" = "Install %@";
 "Install Again" = "Install Again";
 "Install Now" = "Install Now";
@@ -117,6 +126,7 @@
 "Installing %@…" = "Installing %@…";
 "Installing again creates a second, separate copy." = "Installing again creates a second, separate copy.";
 "Installing Rosetta…" = "Installing Rosetta…";
+"Installing…" = "Installing…";
 "It is in Harbor’s library now." = "It is in Harbor’s library now.";
 "It takes about %@ of disk space." = "It takes about %@ of disk space.";
 "Looking for what the installer added." = "Looking for what the installer added.";
@@ -146,6 +156,7 @@
 "Quit %@ to finish updating Windows support, then start %@ again." = "Quit %@ to finish updating Windows support, then start %@ again.";
 "Quit this program, and any installed together with it, before installing this component." = "Quit this program, and any installed together with it, before installing this component.";
 "Quit your Windows programs to finish updating Windows support, then start %@ again." = "Quit your Windows programs to finish updating Windows support, then start %@ again.";
+"Quitting Harbor stops the installation. What has been installed so far is discarded." = "Quitting Harbor stops the installation. What has been installed so far is discarded.";
 "Reading %@…" = "Reading %@…";
 "Remove" = "Remove";
 "Remove %@ and %lld Games?" = "Remove %@ and %lld Games?";
@@ -171,8 +182,12 @@
 "Share" = "Share";
 "Share anonymous statistics" = "Share anonymous statistics";
 "Share Anonymous Statistics?" = "Share Anonymous Statistics?";
+"Show Details" = "Show Details";
 "Show in Finder" = "Show in Finder";
 "Show Log" = "Show Log";
+"Show Progress" = "Show Progress";
+"Shows the progress" = "Shows the progress";
+"Shows why" = "Shows why";
 "Sign in to Microsoft" = "Sign in to Microsoft";
 "Sign Out" = "Sign Out";
 "Steam updates itself on its first start, which can take a few minutes." = "Steam updates itself on its first start, which can take a few minutes.";
@@ -189,6 +204,7 @@
 "The download didn’t finish: %@" = "The download didn’t finish: %@";
 "The download of %@ didn’t match Microsoft’s published file. Nothing was installed." = "The download of %@ didn’t match Microsoft’s published file. Nothing was installed.";
 "The download of %@ isn’t the file Harbor expects there. Nothing was installed." = "The download of %@ isn’t the file Harbor expects there. Nothing was installed.";
+"The installation goes on; its tile in the library shows how far it is" = "The installation goes on; its tile in the library shows how far it is";
 "The installer ended with an error (%d): %@" = "The installer ended with an error (%d): %@";
 "The installer finished, but %@ is missing." = "The installer finished, but %@ is missing.";
 "The installer runs in the background." = "The installer runs in the background.";

@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 
 @main
 struct HarborApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
 
     init() {
@@ -21,6 +22,7 @@ struct HarborApp: App {
         // One library window: without tabs there is no tab bar whose "+" would open a second.
         NSWindow.allowsAutomaticWindowTabbing = false
         _ = Updates.shared
+        AppDelegate.model = model
     }
 
     var body: some Scene {
@@ -85,6 +87,36 @@ func debugOverride(_ value: String?) -> String? {
     #else
     return nil
     #endif
+}
+
+/// Quitting while a pilot installs a program (#117): the install has no window of its own that would show it
+/// is still at work, and what it has done so far is lost, so Harbor asks first.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    @MainActor static var model: AppModel?
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model = Self.model, let name = model.installingName else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "\(name) Is Still Installing")
+        alert.informativeText = String(localized: "Quitting Harbor stops the installation. What has been installed so far is discarded.")
+        alert.addButton(withTitle: String(localized: "Continue Installing"))
+        alert.addButton(withTitle: String(localized: "Quit"))
+        guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        // The installer's programs are ended and its environment goes to the Trash before Harbor is gone:
+        // left alone they would run on without anything showing it.
+        model.cancelAdd()
+        Task { @MainActor in
+            for _ in 0..<100 where model.addState != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            // Not ended in ten seconds: ended here, and the add gets a little longer to put its environment
+            // in the Trash (left behind, the next start would take a half-installed program into the library).
+            if model.addState != nil {
+                model.endAddProgramsNow()
+                for _ in 0..<50 where model.addState != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            }
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
 }
 
 /// Sparkle app updates. Only runs inside a real Harbor.app (not under `swift run`), whose Info.plist carries
@@ -465,6 +497,41 @@ final class AppModel {
         var phase: Phase
         /// How far a pilot's installer has come, 0…1, once that can be told (`InstallProgress`).
         var installed: Double?
+        /// Shown as a tile in the library instead of a sheet over it (#117): a pilot's own installer needs
+        /// nobody, so the window stays free while it runs. The sheet is still there for a closer look.
+        var asTile = false
+        /// Cancel was chosen; ending the installer and moving its environment to the Trash takes a moment.
+        var cancelling = false
+    }
+
+    /// OK on a failed add, or Remove on its tile: the failure and its line are gone.
+    func dismissFailedAdd() {
+        if let name = addState?.fileName, status == Self.couldntAdd(name) { status = nil }
+        addState = nil
+    }
+
+    /// Before Harbor quits: the add's programs are ended now, not in the background, so none outlives Harbor.
+    func endAddProgramsNow() {
+        guard let launcher, let bottle = addBottle else { return }
+        try? launcher.shutdown(bottle)
+    }
+
+    /// The add as the window shows it: a sheet, or a tile in the library.
+    var addSheet: AddState? { addState?.asTile == true ? nil : addState }
+    var installTile: AddState? { addState?.asTile == true ? addState : nil }
+
+    /// Between the tile and the sheet, by the user: the sheet has the details and, after a failure, the reason.
+    func showAddAsTile(_ asTile: Bool) {
+        // Only an install that runs by itself, or one that failed while it was a tile, has a tile to go back to.
+        guard let state = addState, state.asTile != asTile else { return }
+        if asTile { guard case .working(.installing) = state.phase else { return } }
+        addState?.asTile = asTile
+    }
+
+    /// A pilot's installer is at work: what quitting Harbor would throw away.
+    var installingName: String? {
+        guard installActivity != nil, case .working = addState?.phase else { return nil }
+        return addState?.fileName
     }
     var status: String?
     var rosettaAvailable = Rosetta.isAvailable
@@ -540,6 +607,7 @@ final class AppModel {
     /// The sheet's Cancel: ends the work and keeps nothing of it. Can be asked again: an installer that was
     /// only just being started when the first click came is ended by the next.
     func cancelAdd() {
+        if installingName != nil { addState?.cancelling = true }
         endAddTask()
         answerPilot(setUp: false)
         // Nothing runs yet while the file is being read, so the sheet goes at once; the add ends itself when
@@ -620,7 +688,7 @@ final class AppModel {
             // (empty for what the pilot doesn't state; a fraction also shows on the Dock icon).
             let parts = install.split(separator: "|", omittingEmptySubsequences: false).map(String.init) + ["", "", ""]
             addState = AddState(fileName: parts[0], phase: .working(.installing(name: parts[0], size: Int(parts[1]), minutes: Int(parts[2]))),
-                                installed: Double(parts[3]))
+                                installed: Double(parts[3]), asTile: true)
             presence.progress(Double(parts[3]))
         } else if let note = debugOverride(ProcessInfo.processInfo.environment["HARBOR_PREVIEW_PILOT_NOTE"]) {
             // Development builds only: the question a pilot's note asks, as "<name>|<note>".
@@ -770,6 +838,7 @@ final class AppModel {
     }
 
     /// Said when a second program is dropped while one is being added, or several at once.
+    static func couldntAdd(_ name: String) -> String { String(localized: "Couldn’t add \(name)") }
     static let oneAtATime = String(localized: "Add one program at a time.")
 
     /// Adds a dropped program or installer: a new bottle, the installer's own window if it has one, then the
@@ -853,7 +922,10 @@ final class AppModel {
                     self.addState?.phase = .working(step)
                     // The installer window should come to the front, not hide behind Harbor.
                     if case .runningInstaller = step { self.bringWineToFront(since: Date()) }
-                    if case .installing(_, let size, _) = step { self.installStarted(id, size: size) }
+                    if case .installing(_, let size, _) = step {
+                        self.installStarted(id, size: size)
+                        self.addState?.asTile = true
+                    }
                 }
             }, { bottle in
                 Task { @MainActor in if self.addState?.id == id { self.addBottle = bottle } }
@@ -868,6 +940,8 @@ final class AppModel {
             return
         }
         let name = addState?.fileName ?? ""
+        // The add's environment is the program's from here on: no late Cancel ends it.
+        addBottle = nil
         switch result {
         case .success((_, let programs)):
             await reload().value
@@ -881,6 +955,8 @@ final class AppModel {
             if task.isCancelled || error is CancellationError { addState = nil } else {
                 let message = ErrorMessage.text(for: error)
                 addState?.phase = .failed(message)
+                // A tile at the end of the library is easy to miss: the line under the sidebar says it too.
+                if addState?.asTile == true { status = Self.couldntAdd(name) }
                 if installed { presence.ended(String(localized: "Couldn’t Add \(name)"), message) }
             }
         }
@@ -979,6 +1055,12 @@ final class AppModel {
         // After a runtime update, Wine first refreshes the bottle's Windows files (20–30 s). Say so instead of
         // leaving people looking at nothing. Not while the bottle is still running from before the update (the
         // program is usually already open there, and the update would wait for it to quit).
+        // That update has the add's sheet, which an install that shows as a tile holds: said, not started without
+        // the update (Wine would do it silently, and the program's pilot would not be put back).
+        if let installing = installTile?.fileName, item.bottle.needsWindowsUpdate(for: launcher.runtime), !item.bottle.isRunning() {
+            status = String(localized: "\(item.program.name) needs a Windows update first. Open it again when \(installing) has finished installing.")
+            return
+        }
         if item.bottle.needsWindowsUpdate(for: launcher.runtime), !item.bottle.isRunning(), addState == nil {
             showSheet(AddState(fileName: item.program.name, phase: .updating), bottle: item.bottle)
             let pilots = item.bottle.settings.pilot != nil ? pilotFeed?.pilots() ?? [] : []

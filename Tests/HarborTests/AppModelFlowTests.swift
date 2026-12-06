@@ -631,10 +631,13 @@ import Testing
         #expect(f.store.list().count == 1 && model.addState == nil)
     }
 
-    // protects=while a pilot's own installer runs, the sheet's step carries the pilot's size and minutes, the
+    // protects=while a pilot's own installer runs, the add is a tile in the library and no sheet (the sheet
+    // comes and goes on request, and a failure stays on the tile until its sheet is asked for; a failed add
+    // has no tile to go back to); the step carries the pilot's size and minutes, the
     // bar follows what the installer has written, and the end is said outside the window once: "ready" after
     // a success, the reason after a failure; an add whose installer the user clicks through says nothing
-    // outside; fails_when=the step loses the numbers, the bar stays empty while the environment grows, the
+    // outside; fails_when=the sheet covers the window during the install, a failure is lost with the tile, the
+    // step loses the numbers, the bar stays empty while the environment grows, the
     // Dock bar is left behind, or the end is said twice, for a cancelled add or for an add nobody waited for; no_claim=the Dock
     // icon, the notification and staying awake are macOS's and seen by hand; the script stands in for the
     // installer; the test writes 2 MB into the environment against a stated 4 MB.
@@ -657,6 +660,15 @@ import Testing
         try Data(count: 2_097_152).write(to: driveC.appending(path: "Games/data"))
         try await f.wait(for: "the bar") { (model.addState?.installed ?? 0) > 0.3 }
         #expect((model.addState?.installed ?? 1) <= InstallProgress.most)
+        // The install is a tile, not a sheet: the window is free. The sheet comes for a closer look and goes again.
+        #expect(model.addSheet == nil && model.installTile?.fileName == "Thing" && model.installingName == "Thing")
+        model.showAddAsTile(false)
+        #expect(model.addSheet != nil && model.installTile == nil && model.installingName == "Thing")
+        model.showAddAsTile(true)
+        #expect(model.addSheet == nil && model.installTile != nil)
+        // The window is free, but a second add still waits its turn.
+        await model.add(model.listedPilots[0])
+        #expect(model.status == AppModel.oneAtATime && model.installTile != nil)
         try Data().write(to: driveC.appending(path: "go"))
         await add.value
         #expect(model.addState == nil && model.status == "Added Thing")
@@ -671,6 +683,17 @@ import Testing
         failing.presence = model.presence
         await failing.add(failing.listedPilots[0])
         #expect(said.count == 2 && said[1].hasPrefix("Couldn’t Add Thing|"))
+        // The failure stays on the tile until someone looks: the sheet with the reason, which OK takes away.
+        #expect(failing.addSheet == nil && failing.installingName == nil)
+        guard case .failed = failing.installTile?.phase else { Issue.record("no failed tile: \(String(describing: failing.addState))"); return }
+        #expect(failing.status == "Couldn’t add Thing")
+        failing.showAddAsTile(false)
+        guard case .failed = failing.addSheet?.phase else { Issue.record("no sheet with the reason"); return }
+        #expect(failing.installTile == nil)
+        failing.showAddAsTile(true)
+        #expect(failing.addSheet != nil)
+        failing.dismissFailedAdd()
+        #expect(failing.addState == nil && failing.status == nil)
         // Cancelled while installing: the Dock bar goes and nothing is said.
         let waits = try AppModelFixture(start: Self.installsWhenTold, stop: #"touch "$BIN/go""#)
         defer { waits.cleanUp() }
@@ -679,7 +702,9 @@ import Testing
         cancelled.presence = model.presence
         let cancelledAdd = Task { await cancelled.add(cancelled.listedPilots[0]) }
         try await waits.wait(for: "the installer") { said == ["started"] }
+        try await waits.wait(for: "the tile") { cancelled.installTile != nil }
         cancelled.cancelAdd()
+        #expect(cancelled.installTile?.cancelling == true)
         await cancelledAdd.value
         #expect(cancelled.addState == nil && said == ["started"] && bars.last == .some(nil))
         let own = try AppModelFixture(start: Self.makesGames + Self.installsThing)
@@ -688,7 +713,7 @@ import Testing
         said = []
         clicked.presence = model.presence
         await clicked.add(clicked.listedPilots[0])
-        #expect(clicked.status == "Added Thing" && said.isEmpty)
+        #expect(clicked.status == "Added Thing" && said.isEmpty && clicked.installingName == nil)
     }
 
     // protects=without a list, and with a list whose pilots bring no installer, the menu offers no program

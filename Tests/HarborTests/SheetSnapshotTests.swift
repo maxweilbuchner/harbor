@@ -31,21 +31,39 @@ struct SheetSnapshotTests {
         let picture = try #require(dock.bitmapImageRepForCachingDisplay(in: dock.bounds))
         dock.cacheDisplay(in: dock.bounds, to: picture)
         try #require(picture.representation(using: .png, properties: [:])).write(to: folder.appending(path: "dock.png"))
+        // The tile an unattended install has in the library: at the start, on the way, without a stated size,
+        // finishing, and failed.
+        let installing = AddProgram.Step.installing(name: "Excel", size: 5_000_000_000, minutes: 40)
+        let tiles: [(AppModel.AddState.Phase, Double?)] = [(.working(installing), 0), (.working(installing), 0.42),
+                                                           (.working(.installing(name: "Excel")), nil),
+                                                           (.working(.findingPrograms), 0.97), (.failed("no"), nil)]
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let row = HStack(alignment: .top, spacing: 16) {
+                ForEach(Array(tiles.enumerated()), id: \.offset) { _, tile in
+                    InstallTile(state: .init(fileName: "Excel", phase: tile.0, installed: tile.1, asTile: true)).frame(width: 130)
+                }
+            }
+            try Self.draw(row.padding(20).background(Color(nsColor: .windowBackgroundColor)), appearance,
+                          to: folder.appending(path: "tiles-\(appearance == .aqua ? "light" : "dark").png"))
+        }
         for (name, step, installed) in Self.states {
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 let state = AppModel.AddState(fileName: "Excel", phase: .working(step), installed: installed)
-                let view = NSHostingView(rootView: AddProgressSheet(state: state).environment(model)
-                    .background(Color(nsColor: .windowBackgroundColor)))
-                let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: .borderless,
-                                      backing: .buffered, defer: false)
-                window.appearance = NSAppearance(named: appearance)
-                window.contentView = view
-                view.layoutSubtreeIfNeeded()
-                let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-                view.cacheDisplay(in: view.bounds, to: bitmap)
-                let png = try #require(bitmap.representation(using: .png, properties: [:]))
-                try png.write(to: folder.appending(path: "\(name)-\(appearance == .aqua ? "light" : "dark").png"))
+                try Self.draw(AddProgressSheet(state: state).environment(model).background(Color(nsColor: .windowBackgroundColor)),
+                              appearance, to: folder.appending(path: "\(name)-\(appearance == .aqua ? "light" : "dark").png"))
             }
         }
+    }
+
+    static func draw(_ content: some View, _ appearance: NSAppearance.Name, to file: URL) throws {
+        let view = NSHostingView(rootView: content)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: appearance)
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try #require(bitmap.representation(using: .png, properties: [:])).write(to: file)
     }
 }
