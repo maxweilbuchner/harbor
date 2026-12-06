@@ -2,7 +2,7 @@
 
 What changed in each Harbor release, newest first. The website's changelog page is built from this file.
 
-## Unreleased
+## 0.1.11 (2026-12-06)
 
 - A program that Harbor sets up by itself can say how much disk space it takes and how long its installation usually lasts. While it installs, a bar shows how far it is, in Harbor's window and on its Dock icon, the Mac doesn't go to sleep, and a notification tells you when the program is ready. Cancel asks before it discards a running installation.
 - Such an installation no longer covers Harbor's window: the program appears as a tile in the library with a ring that fills, and you can start other programs meanwhile. Double-click the tile for the details, and Hide puts them away again. If the installation fails, the tile stays and shows why. Quitting Harbor during an installation asks first.
