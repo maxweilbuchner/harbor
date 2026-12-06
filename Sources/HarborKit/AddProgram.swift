@@ -18,7 +18,8 @@ public struct AddProgram: Sendable {
         /// its own commands, without a window the user would have to finish.
         case installingComponent(name: String)
         case downloading(name: String)
-        case installing(name: String)
+        /// `size` (bytes the installer adds) and `minutes` (how long it usually takes) when the pilot states them.
+        case installing(name: String, size: Int? = nil, minutes: Int? = nil)
     }
 
     public enum Failure: Error, CustomStringConvertible, Equatable {

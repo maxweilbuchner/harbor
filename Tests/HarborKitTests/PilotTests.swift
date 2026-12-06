@@ -27,6 +27,8 @@ import Testing
                 "run": [[#"C:\odt\setup.exe"#, "/configure", #"C:\odt\fixture.xml"#]],
                 "successCodes": [0, 3010],
                 "staysRunning": true,
+                "size": 5_000_000_000,
+                "minutes": 40,
             ],
             "programs": ["main": [#"Program Files\Fixture\App.exe"#]],
             "verify": [["file": "Program Files/Fixture/App.exe"]],
@@ -61,7 +63,8 @@ import Testing
         #expect(pilot.requires == Pilot.Requires(runtime: 11, appBuild: 200))
         #expect(pilot.listed == true && pilot.matchNote == "Harbor can set up Fixture App.")
         #expect(pilot.installer?.download?.saveAs == "odt/setup.exe" && pilot.installer?.successCodes == [0, 3010]
-                && pilot.installer?.staysRunning == true)
+                && pilot.installer?.staysRunning == true
+                && pilot.installer?.size == 5_000_000_000 && pilot.installer?.minutes == 40)
         #expect(pilot.installer?.run == [[#"C:\odt\setup.exe"#, "/configure", #"C:\odt\fixture.xml"#]])
         #expect(pilot.programs.main == [#"Program Files\Fixture\App.exe"#] && pilot.verify == [Pilot.Verify(file: "Program Files/Fixture/App.exe")])
         #expect(pilot.steps.map(\.description) == [
@@ -179,7 +182,8 @@ import Testing
     }
 
     // protects=the remaining field checks: id's alphabet, revision from 1, a known Windows version, override
-    // words, a registry value that fits its type, non-empty commands, programs and verify;
+    // words, a registry value that fits its type, non-empty commands, programs and verify, an installer's size
+    // and minutes above 0;
     // fails_when=one of these reaches the engine; no_claim=none beyond protects.
     @Test func fieldsOutsideTheirValuesAreRefused() throws {
         func field(_ change: (inout [String: Any]) -> Void) throws -> String {
@@ -203,6 +207,13 @@ import Testing
             installer["run"] = [[String]()]
             $0["installer"] = installer
         } == "installer.run")
+        for key in ["size", "minutes"] {
+            #expect(try field {
+                var installer = $0["installer"] as! [String: Any]
+                installer[key] = 0
+                $0["installer"] = installer
+            } == "installer.\(key)")
+        }
     }
 
     // protects=rule 6: a command is an argument array whose program is the installer, msiexec or a program on

@@ -70,6 +70,10 @@ public struct Pilot: Codable, Sendable, Equatable {
         /// The installer leaves something running for good (Microsoft 365's service): Harbor ends the bottle's
         /// programs after each command instead of waiting for them to end.
         public var staysRunning: Bool?
+        /// What the installer adds to the environment, in bytes, and how long it usually takes, in minutes: for
+        /// what Harbor tells the user while it runs (the bar is the environment's growth against `size`).
+        public var size: Int?
+        public var minutes: Int?
     }
 
     public struct Programs: Codable, Sendable, Equatable {
@@ -156,7 +160,7 @@ public struct Pilot: Codable, Sendable, Equatable {
         "match": ["productName", "companyName", "originalFilename", "fileDescription"],
         "registry": ["key", "name", "type", "value"],
         "files": ["path", "text"],
-        "installer": ["download", "run", "successCodes", "staysRunning"],
+        "installer": ["download", "run", "successCodes", "staysRunning", "size", "minutes"],
         "installer.download": ["url", "sha256", "size", "saveAs"],
         "programs": ["main"],
         "verify": ["file"],
@@ -277,6 +281,9 @@ public struct Pilot: Codable, Sendable, Equatable {
                 // Wine's names for what lies outside its drives (`\\?\unix\…`).
                 guard !argument.hasPrefix(#"\\"#) else { throw PilotError.commandRefused(argument) }
             }
+        }
+        for (field, value) in [("installer.size", installer?.size), ("installer.minutes", installer?.minutes)] {
+            if let value, value <= 0 { throw PilotError.invalid(field: field, value: "\(value)", why: "is not greater than 0") }
         }
         // Rule 7.
         if listed == true, installer?.download == nil { throw PilotError.listedWithoutDownload }

@@ -2,6 +2,10 @@
 
 What changed in each Harbor release, newest first. The website's changelog page is built from this file.
 
+## Unreleased
+
+- A program that Harbor sets up by itself can say how much disk space it takes and how long its installation usually lasts. While it installs, a bar shows how far it is, in Harbor's window and on its Dock icon, the Mac doesn't go to sleep, and a notification tells you when the program is ready. Cancel asks before it discards a running installation.
+
 ## 0.1.10 (2026-12-06)
 
 - Harbor can set up a program completely by itself: the installer, the Windows components and the settings the program needs come from a list that Harbor downloads and that only Harbor can sign. Such a program appears in the Add Program menu, and dropping its installer offers the same setup. The list starts empty; Microsoft 365 Excel follows as its first entry, without a new Harbor version, once signing in has been tested on it.

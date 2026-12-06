@@ -631,6 +631,66 @@ import Testing
         #expect(f.store.list().count == 1 && model.addState == nil)
     }
 
+    // protects=while a pilot's own installer runs, the sheet's step carries the pilot's size and minutes, the
+    // bar follows what the installer has written, and the end is said outside the window once: "ready" after
+    // a success, the reason after a failure; an add whose installer the user clicks through says nothing
+    // outside; fails_when=the step loses the numbers, the bar stays empty while the environment grows, the
+    // Dock bar is left behind, or the end is said twice, for a cancelled add or for an add nobody waited for; no_claim=the Dock
+    // icon, the notification and staying awake are macOS's and seen by hand; the script stands in for the
+    // installer; the test writes 2 MB into the environment against a stated 4 MB.
+    @Test(.timeLimit(.minutes(1))) func aPilotsInstallShowsHowFarItIsAndSaysWhenItEnded() async throws {
+        let f = try AppModelFixture(start: #"mkdir -p "$C/Games"; while [ ! -e "$C/go" ]; do sleep 0.05; done; "# + Self.installsThing)
+        defer { f.cleanUp() }
+        let installer: [String: Any] = (try listedPilot(f)["installer"] as! [String: Any])
+            .merging(["run": [["{installer}"]], "size": 4_194_304, "minutes": 40]) { $1 }
+        let model = f.model(pilots: try await f.pilotFeed([try listedPilot(f, ["installer": installer])]))
+        var said: [String] = [], bars: [Double?] = []
+        model.presence = InstallPresence(started: { said.append("started") }, progress: { bars.append($0) },
+                                         ended: { title, body in said.append("\(title)|\(body)") })
+        model.installPollInterval = .milliseconds(100)
+        let add = Task { await model.add(model.listedPilots[0]) }
+        // The empty bar at once, then a first measurement: only what is written after it counts.
+        try await f.wait(for: "the first measurement") { bars.count >= 2 }
+        #expect(bars.allSatisfy { $0 == 0 })
+        #expect(model.addState?.phase == .working(.installing(name: "Thing", size: 4_194_304, minutes: 40)))
+        let driveC = try #require(f.store.list().first).driveC
+        try Data(count: 2_097_152).write(to: driveC.appending(path: "Games/data"))
+        try await f.wait(for: "the bar") { (model.addState?.installed ?? 0) > 0.3 }
+        #expect((model.addState?.installed ?? 1) <= InstallProgress.most)
+        try Data().write(to: driveC.appending(path: "go"))
+        await add.value
+        #expect(model.addState == nil && model.status == "Added Thing")
+        #expect(said == ["started", "Thing Is Ready|It is in Harbor’s library now."])
+        #expect(bars.last == .some(nil) && bars.contains { ($0 ?? 0) > 0.3 })
+
+        // A failure after the installer ran is said too; an installer with a window of its own is not.
+        let fails = try AppModelFixture(start: "exit 3")
+        defer { fails.cleanUp() }
+        let failing = fails.model(pilots: try await fails.pilotFeed([try listedPilot(fails, ["installer": (try listedPilot(fails)["installer"] as! [String: Any]).merging(["run": [["{installer}"]]]) { $1 }])]))
+        said = []
+        failing.presence = model.presence
+        await failing.add(failing.listedPilots[0])
+        #expect(said.count == 2 && said[1].hasPrefix("Couldn’t Add Thing|"))
+        // Cancelled while installing: the Dock bar goes and nothing is said.
+        let waits = try AppModelFixture(start: Self.installsWhenTold, stop: #"touch "$BIN/go""#)
+        defer { waits.cleanUp() }
+        let cancelled = waits.model(pilots: try await waits.pilotFeed([try listedPilot(waits, ["installer": installer])]))
+        said = []; bars = []
+        cancelled.presence = model.presence
+        let cancelledAdd = Task { await cancelled.add(cancelled.listedPilots[0]) }
+        try await waits.wait(for: "the installer") { said == ["started"] }
+        cancelled.cancelAdd()
+        await cancelledAdd.value
+        #expect(cancelled.addState == nil && said == ["started"] && bars.last == .some(nil))
+        let own = try AppModelFixture(start: Self.makesGames + Self.installsThing)
+        defer { own.cleanUp() }
+        let clicked = own.model(pilots: try await own.pilotFeed([try listedPilot(own)]))
+        said = []
+        clicked.presence = model.presence
+        await clicked.add(clicked.listedPilots[0])
+        #expect(clicked.status == "Added Thing" && said.isEmpty)
+    }
+
     // protects=without a list, and with a list whose pilots bring no installer, the menu offers no program
     // beyond its fixed items; several listed ones come by name; fails_when=a pilot that needs the user's file
     // gets an item, or the order follows the list; no_claim=the three fixed items are the view's own, seen in

@@ -336,19 +336,27 @@ struct EmptyLibraryView: View {
 struct AddProgressSheet: View {
     @Environment(AppModel.self) private var model
     let state: AppModel.AddState
+    @State private var confirmsCancel = false
 
     var body: some View {
         VStack(spacing: 16) {
             switch state.phase {
             case .working(let step):
-                ProgressView().controlSize(.large)
+                if let installed = state.installed, case .installing = step {
+                    ProgressView(value: installed).frame(width: 240)
+                } else {
+                    ProgressView().controlSize(.large)
+                }
                 Text(title(step)).font(.headline)
                 Text(detail(step)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 // Every state that waits for something that may never come has a way out. Finding the programs
                 // is Harbor's own, short work.
                 switch step {
-                case .analyzing, .preparingWindows, .installingComponent, .downloading, .installing:
+                case .analyzing, .preparingWindows, .installingComponent, .downloading:
                     cancelButton.help("Don’t add this program")
+                case .installing:
+                    // Up to 40 minutes of work that one slip would throw away: asked first.
+                    Button("Cancel") { confirmsCancel = true }.keyboardShortcut(.cancelAction).help("Don’t add this program")
                 case .runningInstaller:
                     HStack {
                         cancelButton.help("End the installer and add nothing")
@@ -391,7 +399,17 @@ struct AddProgressSheet: View {
         }
         .padding(28)
         .frame(width: 380)
+        // On the sheet, not on the button: the button goes when the step moves on.
+        .alert("Stop Installing \(state.fileName)?", isPresented: $confirmsCancel) {
+            Button("Stop Installing", role: .destructive) { model.cancelAdd() }
+            Button("Continue Installing", role: .cancel) {}
+        } message: {
+            Text("What has been installed so far is discarded.")
+        }
     }
+
+    /// A number stays on one line with its unit.
+    private static func unbroken(_ text: String) -> String { text.replacingOccurrences(of: " ", with: "\u{00A0}") }
 
     private var cancelButton: some View {
         Button("Cancel") { model.cancelAdd() }.keyboardShortcut(.cancelAction)
@@ -420,7 +438,7 @@ struct AddProgressSheet: View {
         case .preparingWindows(let name): String(localized: "Preparing Windows for \(name)…")
         case .runningInstaller(let name): String(localized: "Installing \(name)")
         case .findingPrograms: String(localized: "Finding Programs…")
-        case .installingComponent(let name), .installing(let name): String(localized: "Installing \(name)…")
+        case .installingComponent(let name), .installing(let name, _, _): String(localized: "Installing \(name)…")
         case .downloading(let name): String(localized: "Downloading \(name)…")
         }
     }
@@ -433,7 +451,14 @@ struct AddProgressSheet: View {
         case .findingPrograms: String(localized: "Looking for what the installer added.")
         case .installingComponent: String(localized: "This program needs it. Microsoft’s installer runs in the background; this can take a few minutes.")
         case .downloading: String(localized: "Getting its installer.")
-        case .installing: String(localized: "The installer runs in the background. This can take a while.")
+        case .installing(_, nil, nil): String(localized: "The installer runs in the background. This can take a while.")
+        case .installing(_, let size, let minutes):
+            // What the pilot states, one sentence each; then that nobody has to watch.
+            [String(localized: "The installer runs in the background."),
+             size.map { String(localized: "It takes about \(Self.unbroken(Int64($0).formatted(.byteCount(style: .file)))) of disk space.") },
+             minutes.map { String(localized: "This usually takes about \($0) minutes.", bundle: Strings.bundle).replacingOccurrences(of: "\($0) ", with: "\($0)\u{00A0}") },
+             String(localized: "You can keep using your Mac; Harbor tells you when it’s ready.")]
+                .compactMap { $0 }.joined(separator: " ")
         }
     }
 }

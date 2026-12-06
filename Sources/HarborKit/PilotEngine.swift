@@ -160,7 +160,7 @@ extension WineLauncher {
         let installer: String
         var commands = pilot.installer?.run
         // Commands of the pilot's own run without a window to finish; an installer merely opened shows its own.
-        let running: AddProgram.Step = commands == nil ? .runningInstaller(name: pilot.name) : .installing(name: pilot.name)
+        let running: AddProgram.Step = commands == nil ? .runningInstaller(name: pilot.name) : .installing(name: pilot.name, size: pilot.installer?.size, minutes: pilot.installer?.minutes)
         if let download = pilot.installer?.download {
             progress(.downloading(name: pilot.name))
             let file = try await Self.fetch(download, into: cache)

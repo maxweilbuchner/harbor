@@ -463,6 +463,8 @@ final class AppModel {
         let id = UUID()
         var fileName: String
         var phase: Phase
+        /// How far a pilot's installer has come, 0…1, once that can be told (`InstallProgress`).
+        var installed: Double?
     }
     var status: String?
     var rosettaAvailable = Rosetta.isAvailable
@@ -481,6 +483,45 @@ final class AppModel {
         // Not "reading the file" again: Cancel takes that sheet away at once, and this add is past it.
         if setUp, case .confirm(let name, _) = addState?.phase { addState?.phase = .working(.preparingWindows(name: name)) }
         answer.resume(returning: setUp)
+    }
+
+    /// While a pilot's own installer runs (`AddProgram.Step.installing`, up to 40 minutes for Microsoft 365):
+    /// the Mac doesn't go to sleep, and the bar follows what the installer has written.
+    var presence = InstallPresence.live
+    var installPollInterval: Duration = .seconds(15)
+    private var installActivity: NSObjectProtocol?
+    private var installWatch: Task<Void, Never>?
+
+    private func installStarted(_ id: UUID, size: Int?) {
+        guard installActivity == nil else { return }
+        installActivity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Installing a program")
+        presence.started()
+        guard let size, let folder = addBottle?.prefix else { return }
+        // The bar from the start, empty: a spinner that turns into a bar would make the sheet jump.
+        addState?.installed = 0
+        presence.progress(0)
+        installWatch = Task { [installPollInterval] in
+            // Walking the files takes about a second for an installed Office: off the main actor.
+            let start = await Task.detached { InstallProgress.bytes(below: folder) }.value
+            while (try? await Task.sleep(for: installPollInterval)) != nil {
+                let now = await Task.detached { InstallProgress.bytes(below: folder) }.value
+                guard !Task.isCancelled, addState?.id == id else { return }
+                let fraction = InstallProgress.fraction(start: start, now: now, expected: size)
+                addState?.installed = fraction
+                presence.progress(fraction)
+            }
+        }
+    }
+
+    /// Whether an installer had been running.
+    private func installEnded() -> Bool {
+        guard let activity = installActivity else { return false }
+        ProcessInfo.processInfo.endActivity(activity)
+        installActivity = nil
+        installWatch?.cancel()
+        installWatch = nil
+        presence.progress(nil)
+        return true
     }
 
     private func showSheet(_ state: AddState, bottle: Bottle? = nil) {
@@ -542,6 +583,8 @@ final class AppModel {
         // The first scan happens before the window exists, so the library never flashes its empty state.
         show(Self.scan(store, salt: salt))
         runtimeVersions = Self.versions(of: launcher)
+        // A model that starts nothing by itself (tests) leaves the Dock and the notification centre alone too.
+        if !background { presence = .none }
         if background { prepareTemplate() }
         // An install that never reached the library is looked for off the main actor; it shows a moment later.
         reload()
@@ -572,6 +615,13 @@ final class AppModel {
             }
             // With it, HARBOR_PREVIEW_STATUS=<text> shows a status line.
             status = ProcessInfo.processInfo.environment["HARBOR_PREVIEW_STATUS"]
+        } else if let install = debugOverride(ProcessInfo.processInfo.environment["HARBOR_PREVIEW_INSTALL"]) {
+            // Development builds only: a pilot's installer at work, as "<name>|<bytes>|<minutes>|<fraction>"
+            // (empty for what the pilot doesn't state; a fraction also shows on the Dock icon).
+            let parts = install.split(separator: "|", omittingEmptySubsequences: false).map(String.init) + ["", "", ""]
+            addState = AddState(fileName: parts[0], phase: .working(.installing(name: parts[0], size: Int(parts[1]), minutes: Int(parts[2]))),
+                                installed: Double(parts[3]))
+            presence.progress(Double(parts[3]))
         } else if let note = debugOverride(ProcessInfo.processInfo.environment["HARBOR_PREVIEW_PILOT_NOTE"]) {
             // Development builds only: the question a pilot's note asks, as "<name>|<note>".
             let parts = note.split(separator: "|", maxSplits: 1).map(String.init)
@@ -803,6 +853,7 @@ final class AppModel {
                     self.addState?.phase = .working(step)
                     // The installer window should come to the front, not hide behind Harbor.
                     if case .runningInstaller = step { self.bringWineToFront(since: Date()) }
+                    if case .installing(_, let size, _) = step { self.installStarted(id, size: size) }
                 }
             }, { bottle in
                 Task { @MainActor in if self.addState?.id == id { self.addBottle = bottle } }
@@ -810,20 +861,28 @@ final class AppModel {
         }
         endAddTask = { task.cancel() }
         let result = await task.result
+        // A long install the user may have walked away from: its end is said outside the window too.
+        let installed = installEnded()
         guard addState?.id == id else {
             reload()
             return
         }
+        let name = addState?.fileName ?? ""
         switch result {
         case .success((_, let programs)):
             await reload().value
             addState = nil
             status = programs.count == 1 ? String(localized: "Added \(programs[0].name)")
                                          : String(localized: "Added \(programs.count) programs", bundle: Strings.bundle)
+            if installed { presence.ended(String(localized: "\(name) Is Ready"), String(localized: "It is in Harbor’s library now.")) }
         case .failure(let error):
             reload()
             // Cancelled: nothing of it was kept, and how the installer ended is no news.
-            if task.isCancelled || error is CancellationError { addState = nil } else { addState?.phase = .failed(ErrorMessage.text(for: error)) }
+            if task.isCancelled || error is CancellationError { addState = nil } else {
+                let message = ErrorMessage.text(for: error)
+                addState?.phase = .failed(message)
+                if installed { presence.ended(String(localized: "Couldn’t Add \(name)"), message) }
+            }
         }
     }
 

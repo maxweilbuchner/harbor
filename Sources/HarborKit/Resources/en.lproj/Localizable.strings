@@ -10,6 +10,7 @@
 "%@ is a .NET program and stopped inside Harbor’s built-in .NET. Microsoft’s .NET Framework 4.8 may run it." = "%@ is a .NET program and stopped inside Harbor’s built-in .NET. Microsoft’s .NET Framework 4.8 may run it.";
 "%@ Is Already Installed" = "%@ Is Already Installed";
 "%@ is missing a file it needs (%@). It usually comes with the program’s installer: try installing the program again with its full installer." = "%@ is missing a file it needs (%@). It usually comes with the program’s installer: try installing the program again with its full installer.";
+"%@ Is Ready" = "%@ Is Ready";
 "%@ is running and will be quit. %@" = "%@ is running and will be quit. %@";
 "%@ leads out of drive C:." = "%@ leads out of drive C:.";
 "%@ needs a newer Harbor. Check for updates in Settings." = "%@ needs a newer Harbor. Check for updates in Settings.";
@@ -51,6 +52,7 @@
 "Choose File…" = "Choose File…";
 "Close Window" = "Close Window";
 "Compatibility" = "Compatibility";
+"Continue Installing" = "Continue Installing";
 "Copy" = "Copy";
 "Copy Reference" = "Copy Reference";
 "Couldn't unpack %@ (tar exit %@)." = "Couldn't unpack %@ (tar exit %@).";
@@ -115,6 +117,8 @@
 "Installing %@…" = "Installing %@…";
 "Installing again creates a second, separate copy." = "Installing again creates a second, separate copy.";
 "Installing Rosetta…" = "Installing Rosetta…";
+"It is in Harbor’s library now." = "It is in Harbor’s library now.";
+"It takes about %@ of disk space." = "It takes about %@ of disk space.";
 "Looking for what the installer added." = "Looking for what the installer added.";
 "Microsoft Account" = "Microsoft Account";
 "Microsoft’s sign-in page couldn’t be loaded: %@" = "Microsoft’s sign-in page couldn’t be loaded: %@";
@@ -173,6 +177,8 @@
 "Sign Out" = "Sign Out";
 "Steam updates itself on its first start, which can take a few minutes." = "Steam updates itself on its first start, which can take a few minutes.";
 "Stop" = "Stop";
+"Stop Installing" = "Stop Installing";
+"Stop Installing %@?" = "Stop Installing %@?";
 "Stopped installing %@." = "Stopped installing %@.";
 "That shortcut’s program isn’t in Harbor any more." = "That shortcut’s program isn’t in Harbor any more.";
 "The %@ download is damaged (checksum mismatch)." = "The %@ download is damaged (checksum mismatch).";
@@ -185,6 +191,7 @@
 "The download of %@ isn’t the file Harbor expects there. Nothing was installed." = "The download of %@ isn’t the file Harbor expects there. Nothing was installed.";
 "The installer ended with an error (%d): %@" = "The installer ended with an error (%d): %@";
 "The installer finished, but %@ is missing." = "The installer finished, but %@ is missing.";
+"The installer runs in the background." = "The installer runs in the background.";
 "The installer runs in the background. This can take a while." = "The installer runs in the background. This can take a while.";
 "The newest version didn’t start on this Mac, so this one was kept. Harbor tries the next one published." = "The newest version didn’t start on this Mac, so this one was kept. Harbor tries the next one published.";
 "The runtime list has no usable address for %@." = "The runtime list has no usable address for %@.";
@@ -208,6 +215,7 @@
 "This program needs it. Microsoft’s installer runs in the background; this can take a few minutes." = "This program needs it. Microsoft’s installer runs in the background; this can take a few minutes.";
 "This takes a minute or two." = "This takes a minute or two.";
 "This takes about half a minute the first time." = "This takes about half a minute the first time.";
+"This usually takes about %lld minutes." = "This usually takes about %lld minutes.";
 "This Windows support needs a newer Harbor (build %@)." = "This Windows support needs a newer Harbor (build %@).";
 "Title" = "Title";
 "Treat as Game" = "Treat as Game";
@@ -221,8 +229,9 @@
 "Updating Windows for %@…" = "Updating Windows for %@…";
 "Updating Windows support first. Start %@ again when that’s done." = "Updating Windows support first. Start %@ again when that’s done.";
 "Version %@" = "Version %@";
-"What Harbor Sends" = "What Harbor Sends";
 "What Harbor sends" = "What Harbor sends";
+"What Harbor Sends" = "What Harbor Sends";
+"What has been installed so far is discarded." = "What has been installed so far is discarded.";
 "What went wrong, in a few words" = "What went wrong, in a few words";
 "Windows Program" = "Windows Program";
 "Windows programs run through Apple’s Rosetta translation. It’s a free, one-time install from Apple." = "Windows programs run through Apple’s Rosetta translation. It’s a free, one-time install from Apple.";
@@ -232,3 +241,4 @@
 "Windows support is up to date. Start %@ again." = "Windows support is up to date. Start %@ again.";
 "Windows Support Isn’t Installed" = "Windows Support Isn’t Installed";
 "Windows support was updated." = "Windows support was updated.";
+"You can keep using your Mac; Harbor tells you when it’s ready." = "You can keep using your Mac; Harbor tells you when it’s ready.";

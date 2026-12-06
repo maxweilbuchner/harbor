@@ -82,5 +82,21 @@
 			<string>%lld Games</string>
 		</dict>
 	</dict>
+	<key>This usually takes about %lld minutes.</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>This usually takes about a minute.</string>
+			<key>other</key>
+			<string>This usually takes about %lld minutes.</string>
+		</dict>
+	</dict>
 </dict>
 </plist>
