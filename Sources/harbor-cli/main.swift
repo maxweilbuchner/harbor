@@ -224,16 +224,13 @@ case "sign-pilots" where args.count == 2:
     let list = URL(filePath: args[1])
     let key = try String(contentsOf: pilotKeyFile, encoding: .utf8)
     let data = try Data(contentsOf: list)
-    // Nothing is signed that the app would then leave out: every pilot keeps the rules, under an id of its own.
+    // Nothing is signed that breaks the rules. An id may come twice: the entry after the first is the same
+    // pilot without the keys that released apps don't know (they take the first entry they can read).
     guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any], object["sequence"] is Int,
           let entries = object["pilots"] as? [Any] else { fail("not a list of pilots: {\"sequence\": <number>, \"pilots\": […]}") }
-    var ids = Set<String>()
-    for entry in entries {
-        let pilot = try Pilot.decode(try JSONSerialization.data(withJSONObject: entry))
-        if !ids.insert(pilot.id).inserted { fail("two pilots are called \(pilot.id)") }
-    }
+    for entry in entries { _ = try Pilot.decode(try JSONSerialization.data(withJSONObject: entry)) }
     try Data(try RuntimeSigning.sign(data, privateKey: key).utf8).write(to: list.appendingPathExtension("sig"))
-    print("signed \(list.path) (\(entries.count) pilots)")
+    print("signed \(list.path) (\(entries.count) entries)")
 case "pilots" where args.count == 1 || (args.count == 2 && args[1] == "--refresh"):
     // The list the app keeps, read the way the app reads it. HARBOR_PILOT_LIST_URL: another address to refresh from.
     let env = ProcessInfo.processInfo.environment
