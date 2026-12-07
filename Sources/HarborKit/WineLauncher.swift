@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Builds and runs Wine processes for a bottle.
@@ -8,6 +9,12 @@ public struct WineLauncher: Sendable {
     public let runtimesDirectory: URL
     /// The program a bottle's Microsoft account sign-in is done by (`harbor-signin`), when there is one.
     public let signIn: URL?
+    /// Whether the main display shows two pixels per point right now; the Mac driver's own rule for its Retina
+    /// mode (`check_retina_status`).
+    public var mainDisplayIsRetina: @Sendable () -> Bool = {
+        guard let mode = CGDisplayCopyDisplayMode(CGMainDisplayID()) else { return false }
+        return mode.pixelWidth >= 2 * mode.width
+    }
 
     public init(runtime: WineRuntime, d3dmetal: D3DMetalRedist? = nil, runtimesDirectory: URL = WineLauncher.defaultRuntimesDirectory,
                 signIn: URL? = MicrosoftSignIn.helper()) {
@@ -113,6 +120,7 @@ public struct WineLauncher: Sendable {
         if !bottle.isRunning(), !bottle.imported(since: Date().addingTimeInterval(-60)) { bottle.clearImports() }
         let graphics = effectiveGraphics(for: program, executable: exe)
         if graphics == .dxmt { try dxmt?.prepare(bottle) }
+        applyDPI(of: bottle)
         var arguments = ["start", "/wait"]
         if let dir = program.workingDirectory { arguments += ["/d", dir] }
         let own = Self.splitArguments(program.arguments ?? "")
@@ -120,6 +128,21 @@ public struct WineLauncher: Sendable {
         arguments += ["/unix", exe.path] + own + known
         return try run(bottle, arguments: arguments, label: program.name, runtime: try runtime(for: graphics), onExit: onExit)
     }
+
+    /// Makes Windows draw at the bottle's `dpi` in the Mac driver's Retina mode, for a bottle that has one. At
+    /// each launch, since the dpi has to follow the display: the driver leaves its Retina mode by itself on a
+    /// main display with one pixel per point, and things there have their size at 96. Written into the
+    /// registry's file, which only a stopped bottle allows (the wineserver reads it when it starts and writes it
+    /// when it ends); no Wine is started for it, so the program doesn't start into a session that is ending.
+    /// Under a running bottle the values stay as the last launch, or the pilot's step, left them.
+    func applyDPI(of bottle: Bottle) {
+        guard let dpi = bottle.settings.dpi, !bottle.isRunning() else { return }
+        bottle.setUserRegistry("RetinaMode", to: #""y""#, under: #"Software\Wine\Mac Driver"#)
+        bottle.setUserRegistry("LogPixels", to: String(format: "dword:%08x", displayDPI(for: dpi)), under: #"Control Panel\Desktop"#)
+    }
+
+    /// The dpi Windows gets for a bottle's `dpi` on the display as it is now.
+    func displayDPI(for dpi: Int) -> Int { mainDisplayIsRetina() ? dpi : 96 }
 
     /// Options some programs need under Wine, added at launch (not stored, so changing them here reaches
     /// existing libraries).
@@ -295,6 +318,29 @@ public struct WineLauncher: Sendable {
 }
 
 extension Bottle {
+    /// Sets the value `name` of HKCU's `key` in user.reg itself, `value` spelt as the file spells it (`"y"`,
+    /// `dword:000000a8`). Only for a stopped bottle. Does nothing when the file can't be read: the value is one
+    /// Harbor can do without.
+    func setUserRegistry(_ name: String, to value: String, under key: String) {
+        let file = prefix.appending(path: "user.reg")
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return }
+        var lines = text.components(separatedBy: "\n")
+        let header = ("[" + key.replacingOccurrences(of: "\\", with: "\\\\") + "]").lowercased(), line = "\"\(name)\"=\(value)"
+        if let start = lines.firstIndex(where: { $0.lowercased().hasPrefix(header) }) {
+            let end = lines[(start + 1)...].firstIndex { $0.hasPrefix("[") } ?? lines.endIndex
+            if let at = lines[(start + 1)..<end].firstIndex(where: { $0.lowercased().hasPrefix("\"\(name.lowercased())\"=") }) {
+                guard lines[at] != line else { return }
+                lines[at] = line
+            } else {
+                // After the key's own lines ("#time=…"), before its first value.
+                lines.insert(line, at: lines[(start + 1)..<end].firstIndex { !$0.hasPrefix("#") } ?? end)
+            }
+        } else {
+            lines += ["[" + key.replacingOccurrences(of: "\\", with: "\\\\") + "] \(Int(Date().timeIntervalSince1970))", line, ""]
+        }
+        try? lines.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+    }
+
     /// Whether something was brought in to be run (`importForRunning`: a copy, or drive D:) after `date`.
     func imported(since date: Date) -> Bool {
         [importsDirectory, mediaDrive].contains { place in

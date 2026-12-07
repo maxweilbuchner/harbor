@@ -88,6 +88,7 @@ public struct Pilot: Codable, Sendable, Equatable {
     /// One thing a pilot wants true of its environment, checked and put back on its own.
     public enum Step: Sendable, Equatable, CustomStringConvertible {
         case windowsVersion(String)
+        case dpi(Int)
         case component(String)
         case override(dll: String, value: String)
         case registry(RegistryValue)
@@ -96,6 +97,7 @@ public struct Pilot: Codable, Sendable, Equatable {
         public var description: String {
             switch self {
             case .windowsVersion(let version): "windowsVersion \(version)"
+            case .dpi(let dpi): "dpi \(dpi)"
             case .component(let id): "component \(id)"
             case .override(let dll, let value): "override \(dll)=\(value)"
             case .registry(let value): "registry \(value.key)\\\(value.name)"
@@ -113,6 +115,8 @@ public struct Pilot: Codable, Sendable, Equatable {
     public var match: [Match]?
     public var matchNote: String?
     public var windowsVersion: String?
+    /// `BottleSettings.dpi`: the program is drawn with every pixel of a Retina display, at this Windows dpi.
+    public var dpi: Int?
     public var components: [String]?
     public var overrides: [String: String]?
     public var registry: [RegistryValue]?
@@ -124,6 +128,7 @@ public struct Pilot: Codable, Sendable, Equatable {
     /// The state steps, in the order they are applied.
     public var steps: [Step] {
         (windowsVersion.map { [.windowsVersion($0)] } ?? [])
+            + (dpi.map { [.dpi($0)] } ?? [])
             + (components ?? []).map { .component($0) }
             + (overrides ?? [:]).sorted { $0.key < $1.key }.map { .override(dll: $0.key, value: $0.value) }
             + (registry ?? []).map { .registry($0) }
@@ -154,7 +159,7 @@ public struct Pilot: Codable, Sendable, Equatable {
 
     /// The keys of format 1, by where they stand ("" is the pilot itself).
     private static let knownKeys: [String: Set<String>] = [
-        "": ["format", "id", "name", "revision", "requires", "listed", "match", "matchNote", "windowsVersion", "components",
+        "": ["format", "id", "name", "revision", "requires", "listed", "match", "matchNote", "windowsVersion", "dpi", "components",
              "overrides", "registry", "files", "installer", "programs", "verify"],
         "requires": ["runtime", "appBuild"],
         "match": ["productName", "companyName", "originalFilename", "fileDescription"],
@@ -204,6 +209,7 @@ public struct Pilot: Codable, Sendable, Equatable {
             throw PilotError.invalid(field: "windowsVersion", value: windowsVersion,
                                      why: "one of \(WindowsVersion.allCases.map(\.rawValue).joined(separator: ", "))")
         }
+        if let dpi, !(96...192).contains(dpi) { throw PilotError.invalid(field: "dpi", value: String(dpi), why: "from 96 to 192") }
         for alternative in match ?? [] where alternative == Match() {
             throw PilotError.invalid(field: "match", value: "{}", why: "an alternative names at least one version string")
         }

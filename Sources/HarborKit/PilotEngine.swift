@@ -70,6 +70,8 @@ extension WineLauncher {
             case .windowsVersion(let version):
                 let presented = try await value("Version", of: #"HKCU\Software\Wine"#)
                 met = bottle.settings.windowsVersion.rawValue == version && presented == RegistryData(type: "REG_SZ", data: version)
+            case .dpi(let dpi):
+                met = bottle.settings.dpi == dpi       // the registry's part follows the display: `applyDPI`
             case .component(let id):
                 met = Recipe.named(id)?.isInstalled(in: bottle) ?? false
             case .override(let dll, let word):
@@ -108,6 +110,13 @@ extension WineLauncher {
                 bottle.settings.windowsVersion = known
                 try bottle.save()
                 try await reg(["add", #"HKCU\Software\Wine"#, "/v", "Version", "/d", version, "/f"])
+            case .dpi(let dpi):
+                bottle.settings.dpi = dpi
+                try bottle.save()
+                // The launch after this one writes the file itself (`applyDPI`), which it can't under the session
+                // these commands leave behind for a moment: here, through Windows.
+                try await reg(["add", #"HKCU\Software\Wine\Mac Driver"#, "/v", "RetinaMode", "/d", "y", "/f"])
+                try await reg(["add", #"HKCU\Control Panel\Desktop"#, "/v", "LogPixels", "/t", "REG_DWORD", "/d", String(displayDPI(for: dpi)), "/f"])
             case .component(let id):
                 guard let recipe = Recipe.named(id) else { throw PilotError.unknownComponent(id) }
                 progress(.installingComponent(name: recipe.name))

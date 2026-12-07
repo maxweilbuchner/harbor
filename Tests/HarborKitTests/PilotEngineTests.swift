@@ -50,8 +50,9 @@ import Testing
             try script.write(to: bin.appending(path: name), atomically: true, encoding: .utf8)
             try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appending(path: name).path)
         }
-        let launcher = WineLauncher(runtime: WineRuntime(root: base.appending(path: "wine")),
+        var launcher = WineLauncher(runtime: WineRuntime(root: base.appending(path: "wine")),
                                     runtimesDirectory: base.appending(path: "runtimes"))
+        launcher.mainDisplayIsRetina = { true }
         let store = BottleStore(directory: base.appending(path: "bottles"), trash: base.appending(path: "trash"))
         let template = PrefixTemplate(launcher: launcher, directory: base.appending(path: "templates"))
         return (AddProgram(store: store, launcher: launcher, template: template), store, base)
@@ -60,7 +61,7 @@ import Testing
     /// A pilot with one step of each kind that needs no download, set up from a file the user gives.
     func pilot() -> Pilot {
         Pilot(format: 1, id: "fixture-app", name: "Fixture App", revision: 3,
-              windowsVersion: "win7",
+              windowsVersion: "win7", dpi: 168,
               overrides: ["riched20": "native,builtin", "gdiplus": "disabled"],
               registry: [.init(key: #"HKCU\Software\Fixture\Graphics"#, name: "DisableHardwareAcceleration", type: .dword, value: .number(1)),
                          .init(key: #"HKCU\Software\Fixture"#, name: "Channel", type: .string, value: .text("Current  Channel")),
@@ -98,7 +99,7 @@ import Testing
         #expect(programs.map(\.windowsPath) == [#"C:\Program Files\Fixture\App.exe"#])
         let saved = try Bottle.load(from: bottle.root)
         #expect(saved.settings.pilot == PilotRecord(id: "fixture-app", revision: 3))
-        #expect(saved.settings.windowsVersion == .win7)
+        #expect(saved.settings.windowsVersion == .win7 && saved.settings.dpi == 168)
         #expect(saved.programs() == programs)
         #expect(try await f.flow.launcher.unmetSteps(of: pilot, in: saved) == [])
         #expect(try String(contentsOf: bottle.driveC.appending(path: "odt/fixture.xml"), encoding: .utf8) == "<Configuration/>\n")
@@ -107,6 +108,13 @@ import Testing
         #expect(try String(contentsOf: registry.appending(path: "fixture/graphics/DisableHardwareAcceleration"), encoding: .utf8) == "REG_DWORD\n0x1\n")
         #expect(!fm.fileExists(atPath: registry.appending(path: "wine/winedbg/ShowCrashDialog").path))
         #expect(!fm.fileExists(atPath: bottle.driveC.appending(path: "windows/temp/harbor-import").path))
+        // The dpi (#118): kept with the bottle, and put into the registry for the launch that follows at once.
+        #expect(try String(contentsOf: registry.appending(path: "wine/mac driver/RetinaMode"), encoding: .utf8) == "REG_SZ\ny\n")
+        #expect(try String(contentsOf: registry.deletingLastPathComponent().appending(path: "control panel/desktop/LogPixels"), encoding: .utf8)
+                == "REG_DWORD\n0xa8\n")
+        var without = saved
+        without.settings.dpi = nil
+        #expect(try await f.flow.launcher.unmetSteps(of: pilot, in: without) == [.dpi(168)])
     }
 
     // protects=a state step that no longer holds is reported as unmet, alone, and put back without the

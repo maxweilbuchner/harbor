@@ -2,6 +2,10 @@
 
 What changed in each Harbor release, newest first. The website's changelog page is built from this file.
 
+## Unreleased
+
+- Excel is drawn sharply on a Retina display: with every pixel of the display, where it was drawn at half the resolution and enlarged before. Its text and buttons are slightly smaller than before. The setup of a program can ask for this; programs you add yourself are drawn as before.
+
 ## 0.1.12 (2026-12-07)
 
 - Excel no longer starts with an empty window: its start page and the licence dialog are drawn. The fix is in the Excel setup that Harbor downloads, so it reaches earlier Harbor versions too, and an Excel that is already installed gets it the next time it starts. The setup also states Excel's size and usual duration now, which the installation's progress bar needs.

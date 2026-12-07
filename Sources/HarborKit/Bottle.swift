@@ -39,13 +39,17 @@ public struct BottleSettings: Codable, Sendable, Equatable {
     /// The pilot that set this bottle up, and at which revision; nil for a bottle set up without one. (Schema 2.
     /// Builds that don't know the key skip it.)
     public var pilot: PilotRecord?
+    /// The Windows dpi at which this bottle's programs are drawn on a Retina display, in the Mac driver's Retina
+    /// mode: every pixel of the display is used, and 192 is the size things have without it. nil: one Windows
+    /// pixel per point, which the Mac doubles (soft text). Set by a pilot (`dpi`), applied at each launch.
+    public var dpi: Int?
 
     public init(name: String) {
         self.name = name
     }
 
     enum CodingKeys: String, CodingKey {
-        case schemaVersion, name, windowsVersion, graphics, environment, macFilesAccess, pilot
+        case schemaVersion, name, windowsVersion, graphics, environment, macFilesAccess, pilot, dpi
     }
 
     public init(from decoder: any Decoder) throws {
@@ -59,6 +63,7 @@ public struct BottleSettings: Codable, Sendable, Equatable {
         environment = (try? c.decodeIfPresent([String: String].self, forKey: .environment)) ?? [:]
         macFilesAccess = (try? c.decodeIfPresent(Bool.self, forKey: .macFilesAccess)) ?? false
         pilot = try? c.decodeIfPresent(PilotRecord.self, forKey: .pilot)
+        dpi = try? c.decodeIfPresent(Int.self, forKey: .dpi)
     }
 }
 

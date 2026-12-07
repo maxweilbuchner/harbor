@@ -72,12 +72,13 @@ let realMachine = ProcessInfo.processInfo.environment["HARBOR_TEST_REAL_MACHINE"
         let dir = try tempDir().appending(path: "future")
         defer { try? FileManager.default.removeItem(at: dir.deletingLastPathComponent()) }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try Data(#"{"name":"Future","graphics":"quantum","windowsVersion":"win12","newField":true}"#.utf8)
+        try Data(#"{"name":"Future","graphics":"quantum","windowsVersion":"win12","dpi":"big","newField":true}"#.utf8)
             .write(to: dir.appending(path: "bottle.json"))
         let b = try Bottle.load(from: dir)
         #expect(b.settings.name == "Future")
         #expect(b.settings.graphics == .automatic)
         #expect(b.settings.windowsVersion == .win10)
+        #expect(b.settings.dpi == nil)
         #expect(b.settings.schemaVersion == 1)
     }
 

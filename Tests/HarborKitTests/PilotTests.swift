@@ -14,6 +14,7 @@ import Testing
             "match": [["originalFilename": "FixtureSetup.exe", "companyName": "Fixture Corporation"]],
             "matchNote": "Harbor can set up Fixture App.",
             "windowsVersion": "win10",
+            "dpi": 168,
             "components": ["vcrun2022"],
             "overrides": ["riched20": "native,builtin", "gdiplus": "disabled"],
             "registry": [
@@ -68,7 +69,7 @@ import Testing
         #expect(pilot.installer?.run == [[#"C:\odt\setup.exe"#, "/configure", #"C:\odt\fixture.xml"#]])
         #expect(pilot.programs.main == [#"Program Files\Fixture\App.exe"#] && pilot.verify == [Pilot.Verify(file: "Program Files/Fixture/App.exe")])
         #expect(pilot.steps.map(\.description) == [
-            "windowsVersion win10", "component vcrun2022", "override gdiplus=disabled", "override riched20=native,builtin",
+            "windowsVersion win10", "dpi 168", "component vcrun2022", "override gdiplus=disabled", "override riched20=native,builtin",
             #"registry HKCU\Software\Fixture\Graphics\DisableHardwareAcceleration"#, #"registry HKLM\Software\Fixture\Channel"#,
             #"registry HKCU\Software\Fixture\Old"#, "file odt/fixture.xml",
         ])
@@ -194,6 +195,8 @@ import Testing
         #expect(try field { $0["name"] = " " } == "name")
         #expect(try field { $0["revision"] = 0 } == "revision")
         #expect(try field { $0["windowsVersion"] = "win95" } == "windowsVersion")
+        #expect(try field { $0["dpi"] = 95 } == "dpi")
+        #expect(try field { $0["dpi"] = 193 } == "dpi")
         #expect(try field { $0["overrides"] = ["riched20": "n,b"] } == "overrides.riched20")
         #expect(try field { $0["overrides"] = [#"..\x"#: "native"] } == "overrides")
         #expect(try field { $0["registry"] = [["key": #"HKCU\Software\A"#, "name": "a", "type": "dword", "value": "1"]] } == "registry.value")
