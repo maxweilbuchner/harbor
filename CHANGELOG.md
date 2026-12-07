@@ -2,6 +2,10 @@
 
 What changed in each Harbor release, newest first. The website's changelog page is built from this file.
 
+## 0.1.12 (2026-12-07)
+
+- Excel no longer starts with an empty window: its start page and the licence dialog are drawn. The fix is in the Excel setup that Harbor downloads, so it reaches earlier Harbor versions too, and an Excel that is already installed gets it the next time it starts. The setup also states Excel's size and usual duration now, which the installation's progress bar needs.
+
 ## 0.1.11 (2026-12-06)
 
 - A program that Harbor sets up by itself can say how much disk space it takes and how long its installation usually lasts. While it installs, a bar shows how far it is, in Harbor's window and on its Dock icon, the Mac doesn't go to sleep, and a notification tells you when the program is ready. Cancel asks before it discards a running installation.
