@@ -4,10 +4,12 @@
 #include <initguid.h>
 #include <windows.h>
 #include <wincodec.h>
+#include <d3d11.h>
 #include <d2d1_1.h>
 #include <d2d1effects.h>
 #include <d2d1effectauthor.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 static int failed;
 
@@ -45,6 +47,102 @@ struct OffsetOnly final : ID2D1EffectImpl
     STDMETHODIMP SetGraph(ID2D1TransformGraph *) noexcept override { return E_NOTIMPL; }
     static HRESULT __stdcall create(IUnknown **out) { *out = new OffsetOnly; return S_OK; }
 };
+
+// 0056: device contexts made one after another on one device, as Office makes one for every frame it draws (#119).
+// Each has to draw, and those after the first must not pay again for what the first one set up: before the patch
+// every context had shaders of its own, which the renderer compiled and linked anew when the context first drew
+// (18 ms a context against 0.6 ms).
+static void contexts_on_one_device(ID2D1Factory1 *factory)
+{
+    enum { contexts = 30 };
+    char detail[128];
+    D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_10_0;
+    ID3D11Device *d3d = nullptr;
+    ID3D11DeviceContext *d3d_context = nullptr;
+    IDXGIDevice *dxgi = nullptr;
+    IDXGISurface *surface = nullptr;
+    ID3D11Texture2D *target = nullptr, *staging = nullptr;
+    ID2D1Device *device = nullptr;
+    D3D11_TEXTURE2D_DESC desc = {};
+    double ms[contexts];
+    LARGE_INTEGER frequency, start, end;
+    bool drawn = true;
+
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, &level, 1,
+                                   D3D11_SDK_VERSION, &d3d, nullptr, &d3d_context);
+    if (SUCCEEDED(hr)) hr = d3d->QueryInterface(IID_IDXGIDevice, (void **)&dxgi);
+    if (SUCCEEDED(hr)) hr = factory->CreateDevice(dxgi, &device);
+    desc.Width = desc.Height = 256;
+    desc.MipLevels = desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+    if (SUCCEEDED(hr)) hr = d3d->CreateTexture2D(&desc, nullptr, &target);
+    if (SUCCEEDED(hr)) hr = target->QueryInterface(IID_IDXGISurface, (void **)&surface);
+    desc.Width = desc.Height = 1;
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.BindFlags = 0;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    if (SUCCEEDED(hr)) hr = d3d->CreateTexture2D(&desc, nullptr, &staging);
+
+    QueryPerformanceFrequency(&frequency);
+    for (int i = 0; SUCCEEDED(hr) && i < contexts; ++i)
+    {
+        // A colour of its own for each context, so a frame left from the one before can't pass for this one's.
+        D2D1_COLOR_F colour = D2D1::ColorF(0.0f, (i & 1) ? 1.0f : 0.0f, (i & 1) ? 0.0f : 1.0f);
+        D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        D3D11_BOX box = {128, 128, 0, 129, 129, 1};
+        D3D11_MAPPED_SUBRESOURCE map;
+        ID2D1SolidColorBrush *brush = nullptr;
+        ID2D1DeviceContext *context = nullptr;
+        ID2D1Bitmap1 *bitmap = nullptr;
+
+        QueryPerformanceCounter(&start);
+        hr = device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &context);
+        if (SUCCEEDED(hr)) hr = context->CreateBitmapFromDxgiSurface(surface, &props, &bitmap);
+        if (SUCCEEDED(hr))
+        {
+            context->SetTarget(bitmap);
+            context->BeginDraw();
+            context->Clear(D2D1::ColorF(D2D1::ColorF::Black));
+            if (SUCCEEDED(context->CreateSolidColorBrush(colour, &brush)))
+            {
+                context->FillRectangle(D2D1::RectF(64.0f, 64.0f, 192.0f, 192.0f), brush);
+                brush->Release();
+            }
+            hr = context->EndDraw();
+        }
+        if (bitmap) bitmap->Release();
+        if (context) context->Release();
+        if (FAILED(hr)) break;
+
+        // Reading a pixel back makes the renderer finish the frame, so its time is in the measurement.
+        d3d_context->CopySubresourceRegion(staging, 0, 0, 0, 0, target, 0, &box);
+        if (SUCCEEDED(d3d_context->Map(staging, 0, D3D11_MAP_READ, 0, &map)))
+        {
+            if (*(DWORD *)map.pData != ((i & 1) ? 0xff00ff00 : 0xff0000ff)) drawn = false;
+            d3d_context->Unmap(staging, 0);
+        }
+        else drawn = false;
+        QueryPerformanceCounter(&end);
+        ms[i] = (end.QuadPart - start.QuadPart) * 1000.0 / frequency.QuadPart;
+    }
+    sprintf(detail, "hr 0x%08lx", hr);
+    check(SUCCEEDED(hr) && drawn, "every device context made on one device draws", detail);
+
+    double first = SUCCEEDED(hr) ? ms[0] : 0.0, later = 0.0;
+    if (SUCCEEDED(hr))
+    {
+        qsort(ms + 1, contexts - 1, sizeof(*ms), [](const void *a, const void *b) -> int
+              { double d = *(const double *)a - *(const double *)b; return d < 0 ? -1 : d > 0; });
+        later = ms[1 + (contexts - 1) / 2];
+    }
+    sprintf(detail, "first %.1f ms, later ones %.1f ms (median)", first, later);
+    check(SUCCEEDED(hr) && later * 3 < first, "a later device context takes less than a third of the first one's time", detail);
+    printf("contexts: %s\n", detail);
+    // Nothing is released: the program ends after its checks.
+}
 
 int main()
 {
@@ -129,6 +227,8 @@ int main()
     sprintf(detail, "QueryInterface 0x%08lx", hr);
     check(hr == E_NOINTERFACE, "a device context that can't make SVG documents doesn't offer the interface for them", detail);
     if (dc5) dc5->Release();
+
+    contexts_on_one_device(factory);
 
     // 0028: taking an effect's input away again. Crashed (AddRef on NULL), so this is the last check.
     ID2D1Effect *tile = nullptr;

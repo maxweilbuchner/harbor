@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 . scripts/versions.env
 CC="build/toolchain/llvm-mingw-$LLVM_MINGW_VERSION-ucrt-macos-universal/bin/x86_64-w64-mingw32-clang++"
 mkdir -p build/WindowsTests/d2d
-"$CC" -O2 -Wall -static -o build/WindowsTests/d2d/d2d.exe WindowsTests/d2d/d2d.cpp -ld2d1 -lole32 -lwindowscodecs -luuid || exit 1
+"$CC" -O2 -Wall -static -o build/WindowsTests/d2d/d2d.exe WindowsTests/d2d/d2d.cpp -ld2d1 -ld3d11 -ldxguid -lole32 -lwindowscodecs -luuid || exit 1
 CLI="$(swift build --build-system native --show-bin-path 2>/dev/null)/harbor-cli"
 BOTTLE="d2d-test-$$"
 # The throwaway bottle goes however the run ends, an interruption included.
@@ -21,6 +21,6 @@ printf '%s\n' "$out"
 status=0
 printf '%s\n' "$out" | grep -q '^FAIL' && status=1
 passed=$(printf '%s\n' "$out" | grep -c '^PASS')
-[ "$passed" -eq 5 ] || { echo "FAIL: $passed of 5 checks passed"; status=1; }
+[ "$passed" -eq 7 ] || { echo "FAIL: $passed of 7 checks passed"; status=1; }
 [ $rc -eq 0 ] || { echo "FAIL: d2d.exe ended with status $rc"; status=1; }
 exit $status

@@ -1,0 +1,103 @@
+Harbor: a Direct2D device's contexts share their shape shaders (#119).
+
+A device context made five vertex shaders and a pixel shader of its own. The bytecode is the same for every
+context, but each Direct3D shader object is compiled and linked by the renderer when it is first drawn with:
+about 18 ms per context with wined3d's OpenGL renderer on Apple silicon. Office makes a device context for
+every frame it draws (ID2D1Device::CreateDeviceContext, about one per mouse move over a control), so every
+frame waited for six shaders. With Excel's start page, mouse moves between two tiles gave 12 frames a second
+(88 ms between presents, up to 190 ms); with this patch 21 (47 ms).
+
+The device keeps the shader objects, made by its first context, and the later contexts take a reference.
+Affected: every Direct2D program; a render target made for a surface or a window has a device of its own and
+gains nothing.
+
+Test: WindowsTests/d2d/run.sh.
+
+--- a/dlls/d2d1/d2d1_private.h
++++ b/dlls/d2d1/d2d1_private.h
+@@ -648,6 +648,9 @@
+ 
+     ID3D10Blob *precompiled_shape_vs[D2D_SHAPE_TYPE_COUNT];
+     ID3D10Blob *precompiled_shape_ps;
++    /* HARBOR HACK: the shape shaders, made by the device's first context and shared by the later ones. */
++    ID3D11VertexShader *shape_vs[D2D_SHAPE_TYPE_COUNT];
++    ID3D11PixelShader *shape_ps;
+ 
+     struct d2d_indexed_objects shaders;
+ };
+--- a/dlls/d2d1/device.c
++++ b/dlls/d2d1/device.c
+@@ -4156,13 +4156,26 @@
+             goto err;
+         }
+ 
+-        if (FAILED(hr = ID3D11Device1_CreateVertexShader(render_target->d3d_device,
+-                ID3D10Blob_GetBufferPointer(precompiled), ID3D10Blob_GetBufferSize(precompiled),
+-                NULL, &render_target->shape_resources[si->shape_type].vs)))
++        /* HARBOR HACK: a context's shaders are the same for every context of a device, and a new shader
++         * object is compiled anew by the renderer when it is first drawn with. Office makes a device context
++         * for every frame it draws, which made every frame wait for six shaders to compile and link. The
++         * device keeps them now; if two contexts make one at once, the first to store it wins. */
++        if (!device->shape_vs[i])
+         {
+-            WARN("Failed to create vertex shader for shape type %#x, hr %#lx.\n", si->shape_type, hr);
+-            goto err;
++            ID3D11VertexShader *vs;
++
++            if (FAILED(hr = ID3D11Device1_CreateVertexShader(render_target->d3d_device,
++                    ID3D10Blob_GetBufferPointer(precompiled), ID3D10Blob_GetBufferSize(precompiled),
++                    NULL, &vs)))
++            {
++                WARN("Failed to create vertex shader for shape type %#x, hr %#lx.\n", si->shape_type, hr);
++                goto err;
++            }
++            if (InterlockedCompareExchangePointer((void **)&device->shape_vs[i], vs, NULL))
++                ID3D11VertexShader_Release(vs);
+         }
++        render_target->shape_resources[si->shape_type].vs = device->shape_vs[i];
++        ID3D11VertexShader_AddRef(render_target->shape_resources[si->shape_type].vs);
+     }
+ 
+     buffer_desc.ByteWidth = sizeof(struct d2d_vs_cb);
+@@ -4180,13 +4193,22 @@
+ 
+     assert(device->precompiled_shape_ps);
+     precompiled = device->precompiled_shape_ps;
+-    if (FAILED(hr = ID3D11Device1_CreatePixelShader(render_target->d3d_device,
+-            ID3D10Blob_GetBufferPointer(precompiled), ID3D10Blob_GetBufferSize(precompiled),
+-            NULL, &render_target->ps)))
++    if (!device->shape_ps)
+     {
+-        WARN("Failed to create pixel shader, hr %#lx.\n", hr);
+-        goto err;
++        ID3D11PixelShader *ps;
++
++        if (FAILED(hr = ID3D11Device1_CreatePixelShader(render_target->d3d_device,
++                ID3D10Blob_GetBufferPointer(precompiled), ID3D10Blob_GetBufferSize(precompiled),
++                NULL, &ps)))
++        {
++            WARN("Failed to create pixel shader, hr %#lx.\n", hr);
++            goto err;
++        }
++        if (InterlockedCompareExchangePointer((void **)&device->shape_ps, ps, NULL))
++            ID3D11PixelShader_Release(ps);
+     }
++    render_target->ps = device->shape_ps;
++    ID3D11PixelShader_AddRef(render_target->ps);
+ 
+     buffer_desc.ByteWidth = sizeof(struct d2d_ps_cb);
+     buffer_desc.Usage = D3D11_USAGE_DYNAMIC;
+@@ -4426,6 +4448,13 @@
+ 
+     if (!refcount)
+     {
++        for (unsigned int i = 0; i < D2D_SHAPE_TYPE_COUNT; ++i)
++        {
++            if (device->shape_vs[i])
++                ID3D11VertexShader_Release(device->shape_vs[i]);
++        }
++        if (device->shape_ps)
++            ID3D11PixelShader_Release(device->shape_ps);
+         IDXGIDevice_Release(device->dxgi_device);
+         ID2D1Factory1_Release(device->factory);
+         d2d_device_indexed_objects_clear(&device->shaders);
