@@ -2,9 +2,10 @@
 
 What changed in each Harbor release, newest first. The website's changelog page is built from this file.
 
-## Unreleased
+## 0.1.13 (2026-12-08)
 
 - Excel is drawn sharply on a Retina display: with every pixel of the display, where it was drawn at half the resolution and enlarged before. Its text and buttons are slightly smaller than before. The setup of a program can ask for this; programs you add yourself are drawn as before.
+- With Windows support 26.3.0 (13), which installs itself: Excel reacts faster. What changes under the mouse pointer is redrawn about twice as often as before. It still lags behind fast typing and mouse movement.
 
 ## 0.1.12 (2026-12-07)
 
