@@ -2,6 +2,10 @@
 
 What changed in each Harbor release, newest first. The website's changelog page is built from this file.
 
+## Unreleased
+
+- With Windows support 26.3.0 (14), which installs itself: Excel and other Windows programs get their picture to the screen sooner. The Mac no longer redraws the whole window for each change, which took longest in a maximised window on a Retina display. Excel still lags behind fast typing and mouse movement.
+
 ## 0.1.13 (2026-12-08)
 
 - Excel is drawn sharply on a Retina display: with every pixel of the display, where it was drawn at half the resolution and enlarged before. Its text and buttons are slightly smaller than before. The setup of a program can ask for this; programs you add yourself are drawn as before.
