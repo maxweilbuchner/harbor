@@ -1,0 +1,67 @@
+Harbor: DISCARD maps of buffers no longer wait for the renderer when no buffer object can be made at once (#119).
+
+Direct2D maps its two constant buffers with D3D11_MAP_WRITE_DISCARD for every draw. wined3d answers such a map
+at once from the application's thread only if the adapter can make a mapped buffer object there
+(wined3d_cs_map_upload_bo); with the OpenGL renderer that needs ARB_buffer_storage, which macOS's OpenGL 4.1
+does not have. Every map then went through the command stream: wait until it is idle, map there, and the unmap
+the same way. Excel, measured with WINEDEBUG=+d3d_perf: 34,799 such maps and 69,598 waits for an empty queue in
+10 s, and Office's render thread spent 27 % of all its time spinning in wined3d_resource_wait_idle.
+
+What changes: on a Direct3D 10 or later device, a DISCARD map of a buffer for which no buffer object can be
+made gets heap memory the size of the
+whole buffer, 16-byte aligned (otherwise it goes through the command stream as before), and the unmap uploads
+all of it in order with the draws and frees it, as wined3d already does for maps that write a range. DISCARD
+leaves the contents outside the mapped range undefined, so uploading the whole buffer is right, and some
+programs write outside that range. The client address is invalidated, as for a map through the command
+stream, so a later NO_OVERWRITE map of the buffer still goes through the command stream and sees the upload.
+Direct3D 9 and older stay as they were: they lock a buffer again while it is locked and draw from a locked
+one, and the heap memory is gone after the first unlock. Textures, buffers pinned to system memory and
+deferred contexts are unchanged. In a 32-bit program the heap gives 8-byte alignment, so about half of these
+maps still go through the command stream.
+
+Affected: every Direct3D 10 or 11 program on a renderer that makes no buffer object from the application's
+thread: the OpenGL one without ARB_buffer_storage, so on macOS always, and the one without 3D; Direct2D for
+every draw. Excel after the patch: 623 maps through the command stream in 10 s, and the render thread waits
+in wined3d_resource_wait_idle for about 1 % of the time.
+
+Test: WindowsTests/d2d/run.sh. Issuing 4096 maps of a dynamic constant buffer, each followed by a draw, took
+the program's thread 41 to 223 ms before this patch and 1.0 to 1.5 ms with it; every draw gets its own
+constants, and a NO_OVERWRITE map after a DISCARD map keeps the buffer's earlier contents.
+
+--- a/dlls/wined3d/cs.c
++++ b/dlls/wined3d/cs.c
+@@ -3179,7 +3179,33 @@
+         if (flags & WINED3D_MAP_DISCARD)
+         {
+             if (!device->adapter->adapter_ops->adapter_alloc_bo(device, resource, sub_resource_idx, &addr))
+-                return false;
++            {
++                /* HARBOR HACK: without ARB_buffer_storage (macOS OpenGL) no BO can be made here, and mapping
++                 * through the CS waits for it to go idle, at map and at unmap; Direct2D discards its constant
++                 * buffers for every draw (#119). Hand out heap memory for the whole buffer instead and upload all
++                 * of it in order on unmap: DISCARD leaves the rest undefined, as the renamed BO above would.
++                 * Not before Direct3D 10: older versions lock a buffer again while it is locked and draw from
++                 * a locked one, and this memory is gone after the first unlock. */
++                if (resource->type != WINED3D_RTYPE_BUFFER || context->state->feature_level < WINED3D_FEATURE_LEVEL_10
++                        || !(map_ptr = malloc(resource->size)))
++                    return false;
++                if ((uintptr_t)map_ptr & (RESOURCE_ALIGNMENT - 1))
++                {
++                    free(map_ptr);
++                    return false;
++                }
++                /* No address a later NOOVERWRITE map could use: not this memory, which goes at unmap, and
++                 * not CLIENT_BO_DISCARDED, which would make that map another DISCARD. */
++                invalidate_client_address(resource);
++                wined3d_resource_get_sub_resource_map_pitch(resource, sub_resource_idx,
++                        &map_desc->row_pitch, &map_desc->slice_pitch);
++                map_desc->data = resource_offset_map_pointer(resource, sub_resource_idx, map_ptr, box);
++                client->mapped_upload.addr.buffer_object = 0;
++                client->mapped_upload.addr.addr = map_ptr;
++                client->mapped_upload.flags = UPLOAD_BO_UPLOAD_ON_UNMAP | UPLOAD_BO_FREE_ON_UNMAP;
++                wined3d_box_set(&client->mapped_box, 0, 0, resource->size, 1, 0, 1);
++                return true;
++            }
+ 
+             /* Limit NOOVERWRITE maps to buffers for now; there are too many
+              * ways that a texture can be invalidated to even count. */

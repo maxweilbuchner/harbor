@@ -8,6 +8,7 @@
 #include <d2d1_1.h>
 #include <d2d1effects.h>
 #include <d2d1effectauthor.h>
+#include <d3dcompiler.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -144,6 +145,186 @@ static void contexts_on_one_device(ID2D1Factory1 *factory)
     // Nothing is released: the program ends after its checks.
 }
 
+// 0058: Direct2D maps its constant buffers with WRITE_DISCARD for every draw (#119). Without a buffer the renderer
+// could hand out at once, each such map waited for the renderer to go idle, and so did its unmap. Here in plain
+// Direct3D 11: every one of 64x64 draws gets its colour and place from a dynamic constant buffer mapped just before
+// it, and every cell must come out in its own colour. Then a dynamic vertex buffer written with DISCARD and then
+// NO_OVERWRITE at a later offset: both quads have to draw, the first one again after the second map.
+// What is timed is the program's own thread issuing the maps and draws, which is what made Excel lag: 41 to 223 ms
+// before the patch, 1.0 to 1.5 ms with it. The renderer's own time for the draws (about 40 ms either way) is printed.
+typedef HRESULT (WINAPI *compile_fn)(const void *, SIZE_T, const char *, const D3D_SHADER_MACRO *, ID3DInclude *,
+                                     const char *, const char *, UINT, UINT, ID3DBlob **, ID3DBlob **);
+
+static void discard_maps_in_order()
+{
+    enum { cells = 64, cell = 4, size = cells * cell };
+    static const char source[] =
+        "cbuffer c : register(b0) { float4 rect; float4 colour; };\n"
+        "float4 quad(uint id : SV_VertexID) : SV_Position\n"
+        "{ return float4((id & 1) ? rect.z : rect.x, (id & 2) ? rect.w : rect.y, 0, 1); }\n"
+        "float4 placed(float2 p : POSITION) : SV_Position { return float4(p, 0, 1); }\n"
+        "float4 ps(float4 p : SV_Position) : SV_Target { return colour; }\n";
+    struct constants { float rect[4], colour[4]; };
+    char detail[160];
+    D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_10_0;
+    ID3D11Device *d3d = nullptr;
+    ID3D11DeviceContext *ctx = nullptr;
+    ID3D11Texture2D *target = nullptr, *staging = nullptr;
+    ID3D11RenderTargetView *rtv = nullptr;
+    ID3D11Buffer *cb = nullptr, *vb = nullptr;
+    ID3D11VertexShader *quad_vs = nullptr, *placed_vs = nullptr;
+    ID3D11PixelShader *ps = nullptr;
+    ID3D11InputLayout *layout = nullptr;
+    ID3DBlob *quad_code = nullptr, *placed_code = nullptr, *ps_code = nullptr;
+    D3D11_TEXTURE2D_DESC desc = {};
+    D3D11_BUFFER_DESC bdesc = {};
+    D3D11_MAPPED_SUBRESOURCE map;
+    D3D11_VIEWPORT viewport = {0.0f, 0.0f, (float)size, (float)size, 0.0f, 1.0f};
+    LARGE_INTEGER frequency, start, end;
+    static const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+
+    HMODULE compiler = LoadLibraryA("d3dcompiler_47.dll");
+    compile_fn compile = compiler ? (compile_fn)GetProcAddress(compiler, "D3DCompile") : nullptr;
+    HRESULT hr = compile ? S_OK : E_NOINTERFACE;
+    if (SUCCEEDED(hr)) hr = compile(source, sizeof(source) - 1, "harbor", nullptr, nullptr, "quad", "vs_4_0", 0, 0, &quad_code, nullptr);
+    if (SUCCEEDED(hr)) hr = compile(source, sizeof(source) - 1, "harbor", nullptr, nullptr, "placed", "vs_4_0", 0, 0, &placed_code, nullptr);
+    if (SUCCEEDED(hr)) hr = compile(source, sizeof(source) - 1, "harbor", nullptr, nullptr, "ps", "ps_4_0", 0, 0, &ps_code, nullptr);
+    if (SUCCEEDED(hr)) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, &level, 1, D3D11_SDK_VERSION, &d3d, nullptr, &ctx);
+    if (SUCCEEDED(hr)) hr = d3d->CreateVertexShader(quad_code->GetBufferPointer(), quad_code->GetBufferSize(), nullptr, &quad_vs);
+    if (SUCCEEDED(hr)) hr = d3d->CreateVertexShader(placed_code->GetBufferPointer(), placed_code->GetBufferSize(), nullptr, &placed_vs);
+    if (SUCCEEDED(hr)) hr = d3d->CreatePixelShader(ps_code->GetBufferPointer(), ps_code->GetBufferSize(), nullptr, &ps);
+    D3D11_INPUT_ELEMENT_DESC element = {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0};
+    if (SUCCEEDED(hr)) hr = d3d->CreateInputLayout(&element, 1, placed_code->GetBufferPointer(), placed_code->GetBufferSize(), &layout);
+    desc.Width = desc.Height = size;
+    desc.MipLevels = desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+    if (SUCCEEDED(hr)) hr = d3d->CreateTexture2D(&desc, nullptr, &target);
+    if (SUCCEEDED(hr)) hr = d3d->CreateRenderTargetView(target, nullptr, &rtv);
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.BindFlags = 0;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    if (SUCCEEDED(hr)) hr = d3d->CreateTexture2D(&desc, nullptr, &staging);
+    bdesc.ByteWidth = sizeof(constants);
+    bdesc.Usage = D3D11_USAGE_DYNAMIC;
+    bdesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    bdesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (SUCCEEDED(hr)) hr = d3d->CreateBuffer(&bdesc, nullptr, &cb);
+    bdesc.ByteWidth = 2 * 4 * 2 * sizeof(float);   // two quads of four float2 corners
+    bdesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    if (SUCCEEDED(hr)) hr = d3d->CreateBuffer(&bdesc, nullptr, &vb);
+    if (FAILED(hr))
+    {
+        sprintf(detail, "setup failed, hr 0x%08lx", hr);
+        check(false, "every draw gets the constants mapped with DISCARD just before it", detail);
+        check(false, "DISCARD maps of a constant buffer before each of 4096 draws are fast", detail);
+        check(false, "a NO_OVERWRITE map after a DISCARD map keeps the buffer's earlier contents", detail);
+        return;
+    }
+
+    ctx->OMSetRenderTargets(1, &rtv, nullptr);
+    ctx->RSSetViewports(1, &viewport);
+    ctx->VSSetConstantBuffers(0, 1, &cb);
+    ctx->PSSetConstantBuffers(0, 1, &cb);
+    ctx->PSSetShader(ps, nullptr, 0);
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    ctx->ClearRenderTargetView(rtv, black);
+
+    // Cell i is red (i % 64) * 4 + 2, green (i / 64) * 4 + 2, blue 200: exact in UNORM, distinct for every cell.
+    auto expected = [](int i) -> DWORD { return 0xff000000u | (200u << 16) | ((i / cells * 4u + 2) << 8) | (i % cells * 4u + 2); };
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&start);
+    ctx->VSSetShader(quad_vs, nullptr, 0);
+    bool mapped = true;
+    for (int i = 0; i < cells * cells; ++i)
+    {
+        float x = (float)(i % cells * cell), y = (float)(i / cells * cell);
+        if (FAILED(ctx->Map(cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) { mapped = false; break; }
+        constants *c = (constants *)map.pData;
+        c->rect[0] = x / (size / 2) - 1.0f; c->rect[1] = 1.0f - y / (size / 2);
+        c->rect[2] = (x + cell) / (size / 2) - 1.0f; c->rect[3] = 1.0f - (y + cell) / (size / 2);
+        c->colour[0] = (i % cells * 4 + 2) / 255.0f; c->colour[1] = (i / cells * 4 + 2) / 255.0f;
+        c->colour[2] = 200 / 255.0f; c->colour[3] = 1.0f;
+        ctx->Unmap(cb, 0);
+        ctx->Draw(4, 0);
+    }
+    LARGE_INTEGER queued;
+    QueryPerformanceCounter(&queued);
+    ctx->CopyResource(staging, target);
+    int wrong = 0, first_wrong = -1;
+    DWORD got = 0;
+    if (mapped && SUCCEEDED(hr = ctx->Map(staging, 0, D3D11_MAP_READ, 0, &map)))
+    {
+        QueryPerformanceCounter(&end);
+        for (int i = 0; i < cells * cells; ++i)
+        {
+            DWORD pixel = *(DWORD *)((BYTE *)map.pData + (i / cells * cell + cell / 2) * map.RowPitch + (i % cells * cell + cell / 2) * 4);
+            if (pixel != expected(i) && !wrong++) { first_wrong = i; got = pixel; }
+        }
+        ctx->Unmap(staging, 0);
+    }
+    else QueryPerformanceCounter(&end);
+    double ms = (end.QuadPart - start.QuadPart) * 1000.0 / frequency.QuadPart;
+    bool drawn = mapped && SUCCEEDED(hr) && !wrong;
+    sprintf(detail, "mapped %d, hr 0x%08lx, %d of %d cells wrong (first %d: %08lx, expected %08lx)", mapped, hr, wrong,
+            cells * cells, first_wrong, got, first_wrong < 0 ? 0 : expected(first_wrong));
+    check(drawn, "every draw gets the constants mapped with DISCARD just before it", detail);
+    double issued = (queued.QuadPart - start.QuadPart) * 1000.0 / frequency.QuadPart;
+    sprintf(detail, "%.1f ms to issue 4096 maps and draws, limit 20 ms (%.1f ms until drawn)", issued, ms);
+    check(drawn && issued < 20.0, "DISCARD maps of a constant buffer before each of 4096 draws are fast", detail);
+    printf("discard maps: %s\n", detail);
+
+    // The vertex buffer: quad A (top-left 64x64) with DISCARD and drawn; quad B (bottom-right 64x64) at offset 32
+    // with NO_OVERWRITE; then both drawn in a second colour. A drawn again proves the NO_OVERWRITE map kept it.
+    auto set_colour = [&](float r, float g, float b) -> bool
+    {
+        if (FAILED(ctx->Map(cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) return false;
+        constants *c = (constants *)map.pData;
+        c->colour[0] = r; c->colour[1] = g; c->colour[2] = b; c->colour[3] = 1.0f;
+        ctx->Unmap(cb, 0);
+        return true;
+    };
+    UINT stride = 2 * sizeof(float), offset = 0;
+    ctx->ClearRenderTargetView(rtv, black);
+    ctx->VSSetShader(placed_vs, nullptr, 0);
+    ctx->IASetInputLayout(layout);
+    ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
+    bool ok = set_colour(1.0f, 0.0f, 0.0f);
+    if (ok && SUCCEEDED(hr = ctx->Map(vb, 0, D3D11_MAP_WRITE_DISCARD, 0, &map)))
+    {
+        static const float a[8] = {-1.0f, 1.0f, -0.5f, 1.0f, -1.0f, 0.5f, -0.5f, 0.5f};
+        memcpy(map.pData, a, sizeof(a));
+        ctx->Unmap(vb, 0);
+        ctx->Draw(4, 0);
+    }
+    else ok = false;
+    if (ok && SUCCEEDED(hr = ctx->Map(vb, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, &map)))
+    {
+        static const float b[8] = {0.5f, -0.5f, 1.0f, -0.5f, 0.5f, -1.0f, 1.0f, -1.0f};
+        memcpy((BYTE *)map.pData + sizeof(b), b, sizeof(b));
+        ctx->Unmap(vb, 0);
+        ok = set_colour(0.0f, 1.0f, 0.0f);
+        ctx->Draw(4, 4);
+        ctx->Draw(4, 0);
+    }
+    else ok = false;
+    DWORD pa = 0, pb = 0, pc = 0;
+    ctx->CopyResource(staging, target);
+    if (ok && SUCCEEDED(hr = ctx->Map(staging, 0, D3D11_MAP_READ, 0, &map)))
+    {
+        auto at = [&](int x, int y) { return *(DWORD *)((BYTE *)map.pData + y * map.RowPitch + x * 4); };
+        pa = at(32, 32); pb = at(size - 32, size - 32); pc = at(size / 2, size / 2);
+        ctx->Unmap(staging, 0);
+    }
+    else ok = false;
+    sprintf(detail, "hr 0x%08lx, quad A %08lx, quad B %08lx, between %08lx (expected ff00ff00, ff00ff00, ff000000)",
+            hr, pa, pb, pc);
+    check(ok && pa == 0xff00ff00 && pb == 0xff00ff00 && pc == 0xff000000,
+          "a NO_OVERWRITE map after a DISCARD map keeps the buffer's earlier contents", detail);
+    // Nothing is released: the program ends after its checks.
+}
+
 int main()
 {
     char detail[128];
@@ -229,6 +410,7 @@ int main()
     if (dc5) dc5->Release();
 
     contexts_on_one_device(factory);
+    discard_maps_in_order();
 
     // 0028: taking an effect's input away again. Crashed (AddRef on NULL), so this is the last check.
     ID2D1Effect *tile = nullptr;
