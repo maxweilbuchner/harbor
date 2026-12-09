@@ -5,6 +5,7 @@ What changed in each Harbor release, newest first. The website's changelog page 
 ## Unreleased
 
 - With Windows support 26.3.0 (14), which installs itself: Excel and other Windows programs get their picture to the screen sooner. The Mac no longer redraws the whole window for each change, which took longest in a maximised window on a Retina display. Excel still lags behind fast typing and mouse movement.
+- With Windows support 26.3.0 (15): Excel, Word and other programs that draw with Direct2D no longer stop for the graphics thread before every single shape, which was most of what made Excel's ribbon and menus trail the mouse.
 
 ## 0.1.13 (2026-12-08)
 
