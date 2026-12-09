@@ -1,0 +1,151 @@
+Harbor: a window's picture reaches Core Animation without its shape applied and in the window's colour space,
+so the main thread no longer redraws it (#119).
+
+The Mac driver gave the content view's layer a new CGImage for every flush of the window surface, and Core
+Animation drew each one into a new bitmap in software, on the application's main thread, all of it whatever
+had changed. Two things made it draw where it could have taken the picture as it is:
+
+  - the window's shape, applied to every picture with CGImageCreateWithMask. A window with a region has one,
+    and a maximised window has a region, which is how Excel got here; so has a layered window with a colour key;
+  - the colour conversion from sRGB, which the surface's pictures are, to the display's colour space, which
+    the window had.
+
+The cost follows the window's pixel count. With Excel's start page maximised on a Retina display at 168 dpi
+(3034 x 1774 pixels) and mouse moves between two tiles, the main thread was busy with it for 75 % of the time,
+about 30 ms after each present, and Excel's own thread spent 63 % of the time waiting for the main thread, in
+GetCursorPos, which is answered there. With this patch the main thread is idle in the same measurement.
+
+What changes:
+
+  - the shape image is the contents of the layer's mask, set when a picture is shown, and the picture is no
+    longer masked itself. The mask layer is shared with -setShape:, which uses its path for a window with
+    nothing to show; -isEmptyShaped goes by the path only, as before;
+  - windows are made with the sRGB colour space, so the window server converts them when it composites.
+    A window in a macOS fullscreen Space has the display's colour space while it is there: an sRGB window
+    doesn't appear in its Space until it is activated again (macOS 27, WindowsTests/graphics/fullscreen.sh
+    fails in its first two phases). Such a window's pictures are converted on the main thread as before, and
+    it keeps the colour space of the display it went fullscreen on until it leaves the Space.
+
+Affected: every window drawn through its window surface (GDI, and Direct3D presented through GDI as Office
+does). A windowed Direct3D program on D3DMetal or DXMT has the same colours on screen as before (a triangle's
+window captured with and without the patch); in a fullscreen Space too (WindowsTests/graphics/fullscreen.sh).
+Not looked at: what an OpenGL view shows in a window.
+
+Test: WindowsTests/graphics/shape.sh. A window with a region, one with a colour key, a plain one and one whose
+region is taken away again: the shape on screen, and how long GetCursorPos takes while the window is repainted
+(under 0.05 ms on average with the patch, 1.5 to 4.3 ms without it, at 1400 x 800).
+
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -337,7 +337,8 @@
+ 
+     - (BOOL) isEmptyShaped
+     {
+-        return CGRectEqualToRect(CGPathGetBoundingBox(self.path), CGRectZero);
++        /* HARBOR HACK: a mask without a path is -updateLayer's, for a shape image */
++        return self.path && CGRectEqualToRect(CGPathGetBoundingBox(self.path), CGRectZero);
+     }
+ 
+ @end
+@@ -435,6 +436,7 @@
+     - (void) becameIneligibleChild;
+ 
+     - (void) windowDidDrawContent;
++    - (void) checkTransparency;
+ 
+ @end
+ 
+@@ -525,7 +527,7 @@
+     - (void) updateLayer
+     {
+         WineWindow* window = (WineWindow*)[self window];
+-        CGImageRef image, maskedImage;
++        CGImageRef image;
+         CGRect imageRect;
+         CALayer* layer = [self layer];
+ 
+@@ -541,13 +543,36 @@
+         imageRect.size.width *= layer.contentsScale;
+         imageRect.size.height *= layer.contentsScale;
+ 
+-        maskedImage = shapeImage ? CGImageCreateWithMask(colorImage, shapeImage)
+-                                 : CGImageRetain(colorImage);
+-        image = CGImageCreateWithImageInRect(maskedImage, imageRect);
+-        CGImageRelease(maskedImage);
++        /* HARBOR HACK: the layer gets the surface's picture without the shape applied to it, and the shape is
++         * the layer's mask. A picture with a mask is one that Core Animation draws into a new bitmap on this
++         * thread at every commit, all of it, whatever changed. */
++        image = CGImageCreateWithImageInRect(colorImage, imageRect);
+ 
+         if (image)
+         {
++            CAShapeLayer* mask = (CAShapeLayer*)layer.mask;
++
++            /* A mask with a path is -setShape:'s, for a window with nothing to show. */
++            [CATransaction begin];
++            [CATransaction setDisableActions:YES];
++            if (shapeImage && !mask.path)
++            {
++                if (!mask) layer.mask = mask = [CAShapeLayer layer];
++                mask.frame = CGRectMake(0, 0, CGImageGetWidth(shapeImage) / layer.contentsScale,
++                                        CGImageGetHeight(shapeImage) / layer.contentsScale);
++                mask.contents = (id)shapeImage;
++            }
++            else if (mask.contents)
++            {
++                mask.contents = nil;
++                if (!mask.path)
++                {
++                    layer.mask = nil;
++                    [window checkTransparency]; /* which went by the mask when the shape image was taken away */
++                }
++            }
++            [CATransaction commit];
++
+             layer.position = surfaceRect.origin;
+             layer.contents = (id)image;
+             CFRelease(image);
+@@ -1044,6 +1069,9 @@
+         [window setReleasedWhenClosed:NO];
+ 
+         [window setOneShot:YES];
++        /* HARBOR HACK: the surface's pictures are sRGB. In a window with the display's colour space, Core Animation
++         * converts every picture on the main thread, all of it; an sRGB window is converted when it is composited. */
++        [window setColorSpace:[NSColorSpace sRGBColorSpace]];
+         [window disableCursorRects];
+         [window setShowsResizeIndicator:NO];
+         [window setHasShadow:wf->shadow];
+@@ -2190,7 +2218,7 @@
+ 
+         if (newShape && !layer.mask)
+             layer.mask = mask = [CAShapeLayer layer];
+-        else if (!newShape)
++        else if (!newShape && !mask.contents) /* HARBOR HACK: with contents it is -updateLayer's, for the shape image */
+             layer.mask = mask = nil;
+ 
+         if (mask.path)
+@@ -3198,6 +3226,7 @@
+     - (void) windowDidExitFullScreen:(NSNotification*)notification
+     {
+         exitingFullScreen = FALSE;
++        [self setColorSpace:[NSColorSpace sRGBColorSpace]]; /* HARBOR HACK: as it was made, see -windowWillEnterFullScreen: */
+         [self setFrameAndWineFrame:nonFullscreenFrame];
+         [self windowDidResize:nil];
+         [self adjustFullScreenBehavior:[self collectionBehavior]]; /* HARBOR HACK */
+@@ -3210,6 +3239,7 @@
+     {
+         enteringFullScreen = FALSE;
+         enteredFullScreenTime = 0;
++        [self setColorSpace:[NSColorSpace sRGBColorSpace]]; /* HARBOR HACK: as it was made */
+         if (self.ownSpaceForFullscreen) /* HARBOR HACK: fall back to Wine's raised window */
+         {
+             self.ownSpaceForFullscreen = FALSE;
+@@ -3346,6 +3376,8 @@
+     {
+         enteringFullScreen = TRUE;
+         nonFullscreenFrame = self.wine_fractionalFrame;
++        /* HARBOR HACK: an sRGB window doesn't appear in its fullscreen Space until it is activated again. */
++        [self setColorSpace:(self.screen ? self.screen : [NSScreen mainScreen]).colorSpace];
+     }
+ 
+     - (void) windowWillExitFullScreen:(NSNotification*)notification
