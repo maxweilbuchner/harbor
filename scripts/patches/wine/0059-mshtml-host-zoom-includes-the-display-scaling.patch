@@ -1,0 +1,33 @@
+Harbor: mshtml: a host's zoom is against 96 dpi, not on top of the display's scaling (#123).
+
+A program that hosts the Internet Explorer control sets the page's zoom with OLECMDID_OPTICAL_ZOOM. In
+Internet Explorer that zoom includes the display's scaling: 175 on a display at 175 % is the page's natural
+size there. mshtml handed the number to Gecko as its full zoom, and Gecko already draws at the system's dpi,
+so the page came out at 1.75 x 1.75. Office's window for the account's e-mail address ("Sign in") asks for
+exactly the display's scaling; at 175 % its page had scroll bars and the "Next" button was out of view.
+
+The zoom is now divided by the system's scaling before Gecko gets it, and multiplied when it is read back.
+At 96 dpi nothing changes. The zoom from Internet Explorer's settings in the registry is left as it was.
+
+Affected: programs that host the control and set a zoom, on a scaled display (a Retina display in Harbor).
+
+Test: WindowsTests/mshtml, at 200 %: after a zoom of 200 one CSS pixel is two device pixels; four before.
+
+--- a/dlls/mshtml/olecmd.c
++++ b/dlls/mshtml/olecmd.c
+@@ -579,11 +579,13 @@
+         return E_NOTIMPL;
+     }
+ 
++    /* HARBOR HACK: the host's zoom is against 96 dpi and includes the display's scaling, which Office asks
++     * for in its sign-in window (#123); Gecko already draws at the system's dpi. */
+     if(pvaIn)
+-        set_viewer_zoom(doc->browser, (float)V_I4(pvaIn)/100);
++        set_viewer_zoom(doc->browser, (float)V_I4(pvaIn)/100 * USER_DEFAULT_SCREEN_DPI / GetDpiForSystem());
+     if(pvaOut) {
+         V_VT(pvaOut) = VT_I4;
+-        V_I4(pvaOut) = get_viewer_zoom(doc->browser) * 100;
++        V_I4(pvaOut) = get_viewer_zoom(doc->browser) * 100 * GetDpiForSystem() / USER_DEFAULT_SCREEN_DPI;
+     }
+     return S_OK;
+ }

@@ -13,6 +13,9 @@ BOTTLE="mshtml-test-$$"
 cleanup() { "$CLI" stop "$BOTTLE" 2>/dev/null; rm -rf "$HOME/Library/Application Support/Harbor/Bottles/$BOTTLE"; }
 trap cleanup EXIT; trap 'exit 130' INT TERM HUP
 "$CLI" create "$BOTTLE" --mac-files >/dev/null || exit 1
+# A display scaled to 200 %, which the zoom check needs; read when the bottle's server starts.
+"$CLI" run "$BOTTLE" reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 192 /f >/dev/null 2>&1
+"$CLI" stop "$BOTTLE" 2>/dev/null
 # The program's own exit status counts as well as its lines (a pipe into grep would report grep's): one that
 # prints PASS and then crashes has failed, and so has one that printed fewer results than it has checks.
 all=$("$CLI" run "$BOTTLE" "$PWD/build/WindowsTests/mshtml/mshtmltest.exe" "$PWD/WindowsTests/mshtml/page.html" 2>/dev/null); rc=$?
@@ -21,6 +24,6 @@ printf '%s\n' "$out"
 status=0
 printf '%s\n' "$out" | grep -q '^FAIL' && status=1
 passed=$(printf '%s\n' "$out" | grep -c '^PASS')
-[ "$passed" -eq 13 ] || { echo "FAIL: $passed of 13 checks passed"; status=1; }
+[ "$passed" -eq 14 ] || { echo "FAIL: $passed of 14 checks passed"; status=1; }
 [ $rc -eq 0 ] || { echo "FAIL: mshtmltest.exe ended with status $rc"; status=1; }
 exit $status

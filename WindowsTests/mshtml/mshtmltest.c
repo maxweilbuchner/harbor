@@ -9,8 +9,10 @@
  *   - history.replaceState() keeps its state and changes the address the page sees.
  *   mshtmltest.exe <path to page.html>      prints one PASS/FAIL line per check, exit code 0/1 */
 #define COBJMACROS
+#define _WIN32_WINNT 0x0a00
 #include <windows.h>
 #include <ole2.h>
+#include <docobj.h>
 #include <mshtml.h>
 #include <urlmon.h>
 #include <shlwapi.h>
@@ -30,6 +32,7 @@ int wmain(int argc, WCHAR **argv)
     BSTR title = NULL; WCHAR path[MAX_PATH], url[2 * MAX_PATH]; DWORD len = ARRAY_SIZE(url), end; MSG msg; HRESULT hr;
 
     if (argc < 2 || !GetFullPathNameW(argv[1], MAX_PATH, path, NULL)) { printf("FAIL: no page given\n"); return 1; }
+    SetProcessDPIAware(); /* as Office is: the zoom check needs the display's own dpi */
     OleInitialize(NULL);
     /* Loaded from its file address, so that the page's own script file is found beside it. */
     if (FAILED(hr = UrlCreateFromPathW(path, url, &len, 0)) ||
@@ -62,5 +65,21 @@ int wmain(int argc, WCHAR **argv)
     check(wcsstr(title, L" wrap=40 ") != NULL, "a flex item around a button keeps the button's width");
     check(wcsstr(title, L" pointer=none ") != NULL, "style.pointerEvents can be set and read");
     check(wcsstr(title, L" state=1:?x=1 ") != NULL, "history.replaceState keeps the state and changes the address");
+    {
+        /* 0059: a host's zoom (Office's sign-in window asks for the display's scaling) is against 96 dpi, and the
+         * page is already drawn at the system's dpi: at 200 % one CSS pixel is two device pixels, not two times
+         * the scaling. Only a scaled display tells the two apart. */
+        IOleCommandTarget *target = NULL; IHTMLWindow2 *window = NULL; VARIANT in, out; BSTR code, lang, text = NULL;
+        VariantInit(&out); V_VT(&in) = VT_I4; V_I4(&in) = 200;
+        code = SysAllocString(L"var m = 0; for (var i = 1; i <= 80; i++) if (matchMedia('(min-resolution: ' + (i / 10 - 0.05) + 'dppx)').matches) m = i; document.title = 'dppx=' + m / 10;");
+        lang = SysAllocString(L"JScript");
+        if (SUCCEEDED(IHTMLDocument2_QueryInterface(doc, &IID_IOleCommandTarget, (void **)&target)) &&
+            SUCCEEDED(IOleCommandTarget_Exec(target, NULL, OLECMDID_OPTICAL_ZOOM, OLECMDEXECOPT_DONTPROMPTUSER, &in, NULL)) &&
+            SUCCEEDED(IHTMLDocument2_get_parentWindow(doc, &window)) &&
+            SUCCEEDED(IHTMLWindow2_execScript(window, code, lang, &out)))
+            IHTMLDocument2_get_title(doc, &text);
+        printf("zoom: %ls at %u dpi\n", text ? text : L"(none)", GetDpiForSystem());
+        check(text && !wcscmp(text, L"dppx=2"), "a host's zoom of 200 % draws one CSS pixel on two device pixels");
+    }
     return failed;
 }
