@@ -294,6 +294,21 @@ import Testing
 
     /// Every packaging run gets a new sequence, also with unchanged components. Nothing is pending then, so
     /// nothing would bring the newer sequence along, and an app that needs it would never see it installed.
+    /// The marker of a finished download with nothing downloaded next to it (written by a download that ended
+    /// while its components were being switched to): checks must go on looking at the published list.
+    @Test func aStagedMarkerWithNothingStagedIsntAnUpdate() async throws {
+        let (root, installed) = try await installedV1()
+        defer { try? fm.removeItem(at: root) }
+        try Data().write(to: installed.appending(path: RuntimeInstaller.stagedMarker))
+        let v2 = try serve([("wine", "2", "wine two"), ("d3dmetal", "1", "d3dmetal one")], sequence: 200, in: root)
+        let inst = try installer(v2, installed: installed)
+        #expect(!inst.hasStagedUpdate)
+        try await inst.stage(try await inst.fetchManifest(), appBuild: nil)
+        #expect(inst.hasStagedUpdate)
+        try inst.activateStaged()
+        #expect(marker("wine", in: installed) == "wine two")
+    }
+
     @Test func aListPackagedAgainWithTheSameComponentsIsRecorded() async throws {
         let (root, installed) = try await installedV1()
         defer { try? fm.removeItem(at: root) }

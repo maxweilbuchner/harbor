@@ -316,8 +316,11 @@ public struct RuntimeInstaller: Sendable {
     /// the others and without the list's sequence. A switch that was interrupted waits to be finished the same way.
     public var hasStagedUpdate: Bool {
         let fm = FileManager.default
-        return fm.fileExists(atPath: installedDirectory.appending(path: Self.stagedMarker).path)
-            || fm.fileExists(atPath: installedDirectory.appending(path: Self.switchNote).path)
+        // The marker alone isn't one: a download that ended while its components were being switched to leaves
+        // it behind with nothing next to it, and every later check would wait for a switch that does nothing.
+        let staged = fm.fileExists(atPath: installedDirectory.appending(path: Self.stagedMarker).path)
+            && Self.allowedIDs.contains { fm.fileExists(atPath: installedDirectory.appending(path: Self.readyPrefix + $0).path) }
+        return staged || fm.fileExists(atPath: installedDirectory.appending(path: Self.switchNote).path)
     }
 
     /// Written when `stage` has finished, removed when the update is switched to (or turns out not to start).
