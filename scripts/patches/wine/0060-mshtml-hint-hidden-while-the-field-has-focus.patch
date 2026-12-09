@@ -1,0 +1,39 @@
+Harbor: mshtml: a text field's hint is hidden while the field has the focus, as in Internet Explorer (#123).
+
+Internet Explorer 10 and 11 take a field's placeholder away as soon as the field has the focus; Gecko keeps it
+until something is typed. Pages written for Internet Explorer show a hint of their own for that time: Office's
+window for the account's e-mail address does, and with Gecko's still there the two were drawn one over the
+other in different sizes.
+
+The agent-level sheet that documents in the Internet Explorer 10 and 11 modes already get (0048 and 0049, text fields
+in flex containers) has one more rule: the placeholder of a focused input or textarea is transparent.
+
+Affected: pages in those document modes. The rule depends on Gecko knowing that its window has the focus,
+which mshtml tells it on WM_SETFOCUS; in a window that never got the focus both hints still show.
+
+Test: none that runs by itself; WindowsTests/mshtml loads its page without a window, where no field counts as
+focused. Seen in a copy of the Excel environment with WM_SETFOCUS posted to the view: one hint and the caret.
+
+--- a/dlls/mshtml/mutation.c
++++ b/dlls/mshtml/mutation.c
+@@ -292,7 +292,9 @@
+ /* HARBOR HACK: in Internet Explorer 10 and 11, and in today's browsers, a text field in a flex container
+  * shrinks below its default width; in Gecko its "min-width: auto" keeps it there. An agent-level rule for
+  * text fields gives pages the layout they expect. Other flex items keep their content's width: with a rule
+- * for everything, a wrapper around a button shrank and the button stuck out of it. */
++ * for everything, a wrapper around a button shrank and the button stuck out of it.
++ * A text field's hint goes while the field has the focus, as in Internet Explorer; Gecko keeps it until
++ * something is typed. Pages show a hint of their own for that time (Office's sign-in page, #123). */
+ static void load_ie_flex_sheet(HTMLDocumentNode *doc)
+ {
+     nsIDOMWindowUtils *window_utils = NULL;
+@@ -306,7 +308,8 @@
+     if(!window_utils)
+         return;
+ 
+-    nsACString_InitDepend(&uri, "data:text/css,input,select,textarea{min-width:0}");
++    nsACString_InitDepend(&uri, "data:text/css,input,select,textarea{min-width:0}"
++            "input:focus::-moz-placeholder,textarea:focus::-moz-placeholder{opacity:0}");
+     nsres = nsIDOMWindowUtils_LoadSheetUsingURIString(window_utils, &uri, 0 /* AGENT_SHEET */);
+     if(NS_FAILED(nsres))
+         WARN("LoadSheetUsingURIString failed: %08lx\n", nsres);
